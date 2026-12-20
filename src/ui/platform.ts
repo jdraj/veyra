@@ -4,6 +4,12 @@ export interface VeyraBridge {
   saveProject(json: string, path: string | null, saveAs: boolean, suggestedName: string): Promise<{ path: string } | null>;
   openProject(): Promise<{ path: string; json: string } | null>;
   setDirty(dirty: boolean): void;
+  saveAudio(data: ArrayBuffer, suggestedName: string): Promise<{ path: string } | null>;
+  autosave: {
+    write(json: string): Promise<void>;
+    read(): Promise<string | null>;
+    clear(): Promise<void>;
+  };
   version(): Promise<string>;
   updates: {
     status(): Promise<UpdateStatus>;
@@ -31,9 +37,9 @@ declare global {
 export const bridge: VeyraBridge | undefined = typeof window !== 'undefined' ? window.veyra : undefined;
 
 /** Browser fallback: download the project as a file. */
-export function downloadFile(name: string, text: string): void {
+export function downloadFile(name: string, data: string | ArrayBuffer, type = 'application/json'): void {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([data], { type }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

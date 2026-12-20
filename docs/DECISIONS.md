@@ -145,3 +145,33 @@ Windows 10/11 low-latency engine period when the driver supports it, instead of
 the usual 10 ms. If that crackles on a slower PC, Standard switches back. ASIO
 or WASAPI exclusive mode would go lower but need native code in the app, which
 is a bigger step; it fits best with audio recording in phase 5.
+
+## 17. Mixer layout (phase 4)
+
+Each channel runs EQ, then pan, then the compressor, then the fader. Pan sits
+before the compressor because Chromium's compressor always outputs stereo: a
+mono drum would otherwise jump 3 dB louder when you switch the compressor on.
+Reverb and delay are shared effects fed by post-fader sends, like a hardware
+desk, so one reverb serves the whole song (cheaper, and it glues the mix).
+The delay time is set in beats and follows the tempo.
+
+## 18. Limiter without lookahead
+
+The master limiter is a smooth shaping curve, not a lookahead compressor. A
+lookahead limiter delays the music by a few milliseconds, which would put the
+beat behind the metronome and make recorded notes land late. The curve leaves
+anything below -2.5 dB untouched and rounds peaks off below -0.3 dB.
+
+## 19. Export renders offline with the playback engine
+
+Export uses the same engine as playback, in an OfflineAudioContext, so the file
+matches what you hear and renders faster than real time. New notes stop at the
+end of the song; the reverb and delay are allowed to ring out and then the
+silent end is trimmed. 16-bit files are dithered; 24-bit is the default because
+it is what you'd want for mixing or mastering elsewhere.
+
+## 20. Autosave is a recovery copy, not a save
+
+Autosave writes to Veyra's own folder, never over your project file, because
+silently overwriting a file you didn't save is how work gets lost too. It is
+cleared when you save, and when you choose "Quit without saving".

@@ -417,6 +417,131 @@ await check('latency setting is offered from the status bar', async () => {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('veyra.prefs.v1')).audioBuffer), 'standard');
 });
 
+await check('mixer: EQ, compressor, sends and faders are there and change the sound', async () => {
+  await page.getByRole('tab', { name: 'Mixer' }).click();
+  await page.getByTestId('mixer').waitFor();
+  await page.getByTestId('comp-drums').click();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().channels[0].comp.on), true);
+  await page.screenshot({ path: 'test-results/mixer.png' });
+  await page.getByTestId('comp-drums').click();
+  // Turning the drums' low EQ down to -12 dB takes most of the kick away (offline render).
+  const ratio = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const energy = async (low) => {
+      const p = v.createDefaultProject();
+      p.patterns[0].rows[0][0] = 127; // kick
+      p.channels[0].eq.low = low;
+      const b = await v.renderOffline(p, { seconds: 0.4, sampleRate: 48000, kit: v.kit });
+      const d = b.getChannelData(0);
+      let e = 0;
+      for (let i = 0; i < d.length; i++) e += d[i] * d[i];
+      return e;
+    };
+    return (await energy(-12)) / (await energy(0));
+  });
+  assert.ok(ratio < 0.5, `kick energy only fell to ${ratio.toFixed(2)}`);
+});
+
+await check('reverb send leaves a tail after the note ends', async () => {
+  const tails = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const tail = async (send) => {
+      const p = v.createDefaultProject();
+      p.patterns[0].notes.push({ id: 'n', pitch: 60, start: 0, length: 240, velocity: 120 });
+      p.channels[1].sends.reverb = send;
+      p.fx.reverb.decay = 2;
+      const b = await v.renderOffline(p, { seconds: 1.6, musicSeconds: 0.3, sampleRate: 48000, kit: v.kit });
+      const d = b.getChannelData(0);
+      let m = 0;
+      for (let i = 0.6 * 48000; i < d.length; i++) m = Math.max(m, Math.abs(d[i])); // the dry note has ended by 0.55 s
+      return m;
+    };
+    return [await tail(0), await tail(1)];
+  });
+  assert.ok(tails[0] < 0.001, `dry tail ${tails[0]}`);
+  assert.ok(tails[1] > 0.004, `reverb tail ${tails[1]}`);
+});
+
+await check('limiter keeps a too-loud mix under 0 dB', async () => {
+  const peaks = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const peak = async (limiter) => {
+      const p = v.createDefaultProject();
+      for (let pad = 0; pad < 8; pad++) p.patterns[0].rows[pad][0] = 127;
+      p.channels[0].volume = 1;
+      p.master.volume = 1;
+      p.master.limiter = limiter;
+      const b = await v.renderOffline(p, { seconds: 0.3, sampleRate: 48000, kit: v.kit });
+      let m = 0;
+      for (const d of [b.getChannelData(0), b.getChannelData(1)]) for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+      return m;
+    };
+    return [await peak(false), await peak(true)];
+  });
+  assert.ok(peaks[0] > 1, `without the limiter the test mix should clip (peak ${peaks[0]})`);
+  assert.ok(peaks[1] < 1, `limited peak ${peaks[1]}`);
+});
+
+await check('export: the current pattern as a 16-bit WAV of the right length', async () => {
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('Control+e');
+  await page.getByTestId('export-dialog').waitFor();
+  await page.getByLabel('What').selectOption('pattern');
+  await page.getByLabel('Loops').selectOption('2');
+  await page.getByLabel('Bit depth').selectOption('16');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-run').click()]);
+  const path = 'test-results/export.wav';
+  await dl.saveAs(path);
+  const b = readFileSync(path);
+  assert.equal(b.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(b.readUInt16LE(34), 16);
+  assert.equal(b.readUInt32LE(24), 44100);
+  const p = await page.evaluate(() => { const p = window.__veyra.history.get(); return { tempo: p.tempo, steps: p.patterns.find((x) => x.id === p.currentPatternId).steps }; });
+  const music = 2 * (p.steps / 4) * (60 / p.tempo);
+  const seconds = b.readUInt32LE(40) / 4 / 44100;
+  assert.ok(seconds >= music && seconds <= music + 7, `${seconds.toFixed(2)} s for ${music.toFixed(2)} s of music`);
+  await page.getByTestId('export-dialog').waitFor({ state: 'detached' });
+});
+
+await check('timeline: resize a clip to repeat it, duplicate and delete with the keyboard', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    p.clips = [{ id: 'clip-t', patternId: 'pat-1', lane: 3, start: 0 }];
+    p.timeSignature = { numerator: 4, denominator: 4 };
+    p.snap = 'beat';
+  }));
+  const box = await page.getByTestId('timeline').boundingBox();
+  const y = box.y + 36 + 3 * 40 + 20;
+  await page.mouse.move(box.x + 118, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 360, y, { steps: 6 });
+  await page.mouse.up();
+  let clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips[0].length, 960 * 12, `length ${clips[0].length}`);
+  await page.keyboard.press('Control+d');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 2);
+  assert.equal(clips[1].start, 960 * 12);
+  await page.screenshot({ path: 'test-results/clips.png' });
+  await page.keyboard.press('Delete');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 1);
+});
+
+await check('autosave: unsaved work comes back after Veyra closes unexpectedly', async () => {
+  await page.evaluate(async () => {
+    window.__veyra.history.apply('mark', (p) => { p.name = 'Crash Test'; p.tempo = 133; });
+    await window.__veyra.autosaveNow();
+  });
+  await page.reload();
+  await page.getByTestId('start-audio').click();
+  await page.getByTestId('restore-dialog').waitFor();
+  await page.getByTestId('restore-yes').click();
+  const p = await page.evaluate(() => ({ name: window.__veyra.history.get().name, tempo: window.__veyra.history.get().tempo, dirty: window.__veyra.history.dirty }));
+  assert.deepEqual(p, { name: 'Crash Test', tempo: 133, dirty: true });
+  // Restored once: it isn't offered again.
+  assert.equal(await page.evaluate(() => localStorage.getItem('veyra.autosave.v1')), null);
+});
+
 await check('no errors in the console', async () => {
   assert.deepEqual(errors, []);
 });

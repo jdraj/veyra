@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
-import { patternTicks, stepTick, type Clip, type Project } from '../../project/model';
-import { deleteClip, moveClip, placeClip, selectPattern } from '../actions';
+import { clipLength, patternTicks, stepTick, type Clip, type Project } from '../../project/model';
+import { copyClip, deleteClip, duplicateClip, makeClipUnique, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
 import { openMenu } from '../components/ContextMenu';
 import { useFrame } from '../components/useFrame';
-import { engine, history, setSession, update, useProject, useTransportPlaying } from '../state';
+import { engine, history, session, setSession, update, useProject, useSession, useTransportPlaying } from '../state';
 
 /**
  * The arrangement timeline, drawn on a canvas so it stays smooth with
@@ -33,12 +33,14 @@ type Drag =
   | { kind: 'loop-new'; anchor: number; key: string }
   | { kind: 'loop-start' | 'loop-end'; key: string }
   | { kind: 'loop-move'; grab: number; start: number; len: number; key: string }
-  | { kind: 'clip'; id: string; grab: number; start: number; key: string; moved: boolean };
+  | { kind: 'clip'; id: string; grab: number; start: number; key: string; moved: boolean }
+  | { kind: 'clip-resize'; id: string; start: number; key: string };
 
 let gestureId = 0;
 
 export function Timeline() {
   const project = useProject();
+  useSession(); // redraw the selection
   const playing = useTransportPlaying();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -66,7 +68,7 @@ export function Timeline() {
     const tick = xToTick(x);
     return [...p.clips].reverse().find((c) => {
       const pat = p.patterns.find((q) => q.id === c.patternId);
-      return pat && c.lane === lane && tick >= c.start && tick < c.start + patternTicks(pat);
+      return pat && c.lane === lane && tick >= c.start && tick < c.start + clipLength(c, pat);
     });
   };
 
@@ -111,9 +113,17 @@ export function Timeline() {
       if (lane < 0 || lane >= LANES) return;
       const hit = clipAt(x, y);
       if (hit) {
-        drag.current = { kind: 'clip', id: hit.id, grab: tick, start: hit.start, key: `clip-${++gestureId}`, moved: false };
+        setSession({ selectedClip: hit.id });
+        const pat = p.patterns.find((q) => q.id === hit.patternId)!;
+        if (tickToX(hit.start + clipLength(hit, pat)) - x <= EDGE_PX) {
+          drag.current = { kind: 'clip-resize', id: hit.id, start: hit.start, key: `clip-${++gestureId}` };
+        } else {
+          drag.current = { kind: 'clip', id: hit.id, grab: tick, start: hit.start, key: `clip-${++gestureId}`, moved: false };
+        }
       } else {
         placeClip(lane, snapTick(tick, p.snap === 'off' ? 'beat' : p.snap, p.timeSignature, true));
+        const added = history.get().clips.at(-1);
+        setSession({ selectedClip: added?.id ?? null });
       }
     }
   };
@@ -126,7 +136,13 @@ export function Timeline() {
     if (!d) {
       const sx = tickToX(p.loop.start), ex = tickToX(p.loop.end);
       const inLoop = y >= RULER_H && y < TOP;
-      wrap.current!.style.cursor = inLoop && (Math.abs(x - sx) <= EDGE_PX || Math.abs(x - ex) <= EDGE_PX) ? 'ew-resize' : inLoop && x > sx && x < ex ? 'grab' : 'default';
+      const hit = y >= TOP ? clipAt(x, y) : undefined;
+      const hitPat = hit && p.patterns.find((q) => q.id === hit.patternId);
+      if (hit && hitPat && tickToX(hit.start + clipLength(hit, hitPat)) - x <= EDGE_PX) {
+        wrap.current!.style.cursor = 'ew-resize';
+        return;
+      }
+      wrap.current!.style.cursor = hit ? 'grab' : inLoop && (Math.abs(x - sx) <= EDGE_PX || Math.abs(x - ex) <= EDGE_PX) ? 'ew-resize' : inLoop && x > sx && x < ex ? 'grab' : 'default';
       return;
     }
     const tick = xToTick(x);
@@ -153,6 +169,11 @@ export function Timeline() {
         const start = snapTick(d.start + (tick - d.grab), p.snap, p.timeSignature);
         d.moved = true;
         moveClip(d.id, lane, start, d.key);
+        break;
+      }
+      case 'clip-resize': {
+        const end = Math.max(d.start + min, snapTick(tick, p.snap, p.timeSignature));
+        resizeClip(d.id, end - d.start, d.key);
         break;
       }
       case 'loop-move': {
@@ -202,9 +223,13 @@ export function Timeline() {
         const hit = clipAt(e.clientX - r.left, e.clientY - r.top);
         if (!hit) return;
         const name = projRef.current.patterns.find((q) => q.id === hit.patternId)?.name ?? 'Clip';
+        setSession({ selectedClip: hit.id });
         openMenu(e.clientX, e.clientY, [
           { label: 'Edit pattern in the channel rack', action: () => { selectPattern(hit.patternId); setSession({ dock: 'rack' }); } },
-          { label: 'Delete clip', action: () => deleteClip(hit.id) },
+          { label: 'Duplicate (Ctrl+D)', action: () => duplicateClip(hit.id) },
+          { label: 'Copy (Ctrl+C)', action: () => copyClip(hit.id) },
+          { label: 'Make unique (own copy of the pattern)', action: () => makeClipUnique(hit.id) },
+          { label: 'Delete (Del)', action: () => deleteClip(hit.id) },
         ], name);
       }}
       data-testid="timeline"
@@ -291,7 +316,9 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
   for (const clip of p.clips) {
     const pat = p.patterns.find((q) => q.id === clip.patternId);
     if (!pat) continue;
-    const cx = x(clip.start), cw = patternTicks(pat) * v.pxPerTick;
+    const plen = patternTicks(pat);
+    const clen = clipLength(clip, pat);
+    const cx = x(clip.start), cw = clen * v.pxPerTick;
     if (cx > w || cx + cw < 0) continue;
     const cy = TOP + clip.lane * LANE_H + 3, ch = LANE_H - 6;
     const sel = pat.id === p.currentPatternId;
@@ -299,22 +326,30 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.fillRect(cx, cy, cw, ch);
     g.fillStyle = sel ? C.accent : 'rgba(139,92,246,0.55)';
     g.fillRect(cx, cy, cw, 1); g.fillRect(cx, cy + ch - 1, cw, 1); g.fillRect(cx, cy, 1, ch); g.fillRect(cx + cw - 1, cy, 1, ch);
+    if (clip.id === session.selectedClip) {
+      g.strokeStyle = '#f4f4f7';
+      g.lineWidth = 1.5;
+      g.strokeRect(cx + 0.75, cy + 0.75, cw - 1.5, ch - 1.5);
+      g.lineWidth = 1;
+    }
     g.save();
     g.beginPath(); g.rect(cx, cy, cw, ch); g.clip();
     g.fillStyle = '#d9d0f5';
     g.fillText(pat.name, cx + 5, cy + 9);
-    // A tiny picture of the steps.
-    g.fillStyle = 'rgba(244,244,247,0.55)';
-    for (let st = 0; st < pat.steps; st++) {
-      if (!pat.rows.some((row) => row[st] > 0)) continue;
-      g.fillRect(cx + stepTick(st, pat.swing) * v.pxPerTick, cy + ch - 9, Math.max(1, 0.6 * (960 / 4) * v.pxPerTick), 5);
-    }
-    // And of the synth notes, as thin lines above the steps.
-    if (pat.notes.length) {
-      const ps = pat.notes.map((n) => n.pitch);
-      const lo = Math.min(...ps), span = Math.max(1, Math.max(...ps) - lo);
+    // A tiny picture of the steps and notes, repeated when the clip is longer than its pattern.
+    const ps = pat.notes.map((n) => n.pitch);
+    const lo = Math.min(...ps), span = Math.max(1, Math.max(...ps) - lo);
+    for (let rep = 0; rep * plen < clen; rep++) {
+      const ox = cx + rep * plen * v.pxPerTick;
+      if (ox > w) break;
+      if (rep > 0) { g.fillStyle = 'rgba(139,92,246,0.45)'; g.fillRect(ox, cy + 12, 1, ch - 12); }
+      g.fillStyle = 'rgba(244,244,247,0.55)';
+      for (let st = 0; st < pat.steps; st++) {
+        if (!pat.rows.some((row) => row[st] > 0)) continue;
+        g.fillRect(ox + stepTick(st, pat.swing) * v.pxPerTick, cy + ch - 9, Math.max(1, 0.6 * (960 / 4) * v.pxPerTick), 5);
+      }
       g.fillStyle = 'rgba(183,156,255,0.9)';
-      for (const n of pat.notes) g.fillRect(cx + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
+      for (const n of pat.notes) g.fillRect(ox + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
     }
     g.restore();
   }
@@ -323,7 +358,7 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
   if (p.clips.length === 0) {
     g.fillStyle = C.text;
     g.textAlign = 'center';
-    g.fillText('Click a track to place the selected pattern here. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
+    g.fillText('Click a track to place the selected pattern here. Drag a clip\'s right edge to repeat it. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
     g.textAlign = 'left';
   }
 

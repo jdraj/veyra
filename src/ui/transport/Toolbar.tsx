@@ -24,6 +24,7 @@ export function Toolbar() {
         <button className="btn ghost" title="New project (Ctrl+N)" onClick={newProject}><Icon.file /></button>
         <button className="btn ghost" title="Open project (Ctrl+O)" onClick={() => void openProject()}><Icon.open /></button>
         <button className="btn ghost" title="Save project (Ctrl+S). Shift-click: Save as" onClick={(e) => void saveProject(e.shiftKey)}><Icon.save /></button>
+        <button className="btn ghost" title="Export audio as WAV (Ctrl+E)" aria-label="Export audio" onClick={() => setSession({ exportOpen: true })}><Icon.export /></button>
       </div>
       <div className="sep" />
 
