@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react';
+import { Timeline } from '../arrangement/Timeline';
+import { SoundBrowser } from '../browser/SoundBrowser';
+import { ContextMenuHost } from '../components/ContextMenu';
+import { Logo } from '../components/icons';
+import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
+import { MidiPanel } from '../midi/MidiPanel';
+import { bridge } from '../platform';
+import { engine, history, midi, newProject, openProject, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
+import { Toolbar } from '../transport/Toolbar';
+import { StatusBar } from './StatusBar';
+
+export function App() {
+  const session = useSession();
+  const toasts = useToasts();
+  const [dockH, setDockH] = useState(300);
+  const resizing = useRef<{ y: number; h: number } | null>(null);
+
+  useEffect(() => {
+    void midi.init();
+    // The desktop app may start audio straight away; a browser needs a click first.
+    if (bridge) void startAudio();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (e.code === 'Space') { e.preventDefault(); engine?.togglePlay(); }
+      else if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }
+      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); history.redo(); }
+      else if (mod && k === 's') { e.preventDefault(); void saveProject(e.shiftKey); }
+      else if (mod && k === 'o') { e.preventDefault(); void openProject(); }
+      else if (mod && k === 'n') { e.preventDefault(); newProject(); }
+      else if (!mod && k === 'l') update('Toggle loop', (p) => { p.loop.enabled = !p.loop.enabled; });
+      else if (!mod && k === 'm') setSession({ metronome: !session.metronome });
+      else if (e.key === 'Escape') { midi.cancelLearn(); engine?.panic(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [session.metronome]);
+
+  return (
+    <div className="app" style={{ ['--dock-h' as string]: `${dockH}px` }}>
+      <Toolbar />
+      <SoundBrowser />
+      <Timeline />
+      <div
+        className="dock-resize"
+        onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); resizing.current = { y: e.clientY, h: dockH }; }}
+        onPointerMove={(e) => { if (resizing.current) setDockH(Math.min(560, Math.max(160, resizing.current.h + resizing.current.y - e.clientY))); }}
+        onPointerUp={() => { resizing.current = null; }}
+        aria-hidden
+      />
+      <section className="dock">
+        <div className="dock-tabs" role="tablist">
+          <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
+          <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
+        </div>
+        <div className="dock-body">{session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
+      </section>
+      <StatusBar />
+
+      <ContextMenuHost />
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className={`toast ${t.tone}`}>{t.text}</div>)}
+      </div>
+      {!session.audioReady && (
+        <div className="start-overlay">
+          <div className="box">
+            <Logo size={48} />
+            <h1>Veyra</h1>
+            <p>Flow of Sound.</p>
+            {session.audioError ? (
+              <p style={{ color: 'var(--coral)' }}>Audio could not start: {session.audioError}</p>
+            ) : bridge ? (
+              <p>Starting audio...</p>
+            ) : (
+              <button className="btn on" onClick={() => void startAudio()} data-testid="start-audio">Start audio</button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

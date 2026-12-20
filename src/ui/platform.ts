@@ -1,0 +1,36 @@
+/** What the Electron shell offers the app (see electron/preload.ts). */
+export interface VeyraBridge {
+  platform: string;
+  saveProject(json: string, path: string | null, saveAs: boolean, suggestedName: string): Promise<{ path: string } | null>;
+  openProject(): Promise<{ path: string; json: string } | null>;
+  setDirty(dirty: boolean): void;
+}
+
+declare global {
+  interface Window { veyra?: VeyraBridge }
+}
+
+export const bridge: VeyraBridge | undefined = typeof window !== 'undefined' ? window.veyra : undefined;
+
+/** Browser fallback: download the project as a file. */
+export function downloadFile(name: string, text: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Browser fallback: pick a file and read it as text. */
+export function pickTextFile(accept: string): Promise<{ name: string; text: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      resolve(f ? { name: f.name, text: await f.text() } : null);
+    };
+    input.click();
+  });
+}

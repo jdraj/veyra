@@ -1,0 +1,256 @@
+import { useEffect, useRef } from 'react';
+import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
+import type { Project } from '../../project/model';
+import { useFrame } from '../components/useFrame';
+import { engine, history, update, useProject, useTransportPlaying } from '../state';
+
+/**
+ * The arrangement timeline, drawn on a canvas so it stays smooth with
+ * thousands of clips later on. Phase 1: ruler, grid, playhead and loop region.
+ *
+ * - Click or drag the ruler to move the playhead.
+ * - Drag in the loop strip to draw a loop; drag its edges or middle to adjust;
+ *   double-click it to switch looping on or off.
+ * - Scroll to move along the song; Ctrl+scroll to zoom.
+ */
+
+const RULER_H = 22;
+const LOOP_H = 14;
+const TOP = RULER_H + LOOP_H;
+const EDGE_PX = 6;
+
+const C = {
+  bg: '#0f0f13', barAlt: '#121218', ruler: '#14141a', line: '#262631', beat: '#1a1a23', sub: '#15151c',
+  text: '#6c6c7c', text2: '#a3a3b2', accent: '#8b5cf6', accentDim: 'rgba(139,92,246,0.16)', loopOff: '#2e2e3b', loopTint: 'rgba(139,92,246,0.05)',
+};
+
+type Drag =
+  | { kind: 'scrub' }
+  | { kind: 'loop-new'; anchor: number; key: string }
+  | { kind: 'loop-start' | 'loop-end'; key: string }
+  | { kind: 'loop-move'; grab: number; start: number; len: number; key: string };
+
+let gestureId = 0;
+
+export function Timeline() {
+  const project = useProject();
+  const playing = useTransportPlaying();
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef({ scroll: 0, pxPerTick: 120 / (PPQ * 4), w: 0, h: 0 });
+  const drag = useRef<Drag | null>(null);
+  const projRef = useRef(project);
+  projRef.current = project;
+
+  useEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => {
+      view.current.w = el.clientWidth;
+      view.current.h = el.clientHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const xToTick = (x: number) => Math.max(0, view.current.scroll + x / view.current.pxPerTick);
+  const tickToX = (t: number) => (t - view.current.scroll) * view.current.pxPerTick;
+
+  useFrame(() => {
+    const c = canvas.current;
+    const { w, h } = view.current;
+    if (!c || w === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      c.style.width = `${w}px`;
+      c.style.height = `${h}px`;
+    }
+    const pos = engine?.position ?? 0;
+    // Follow the playhead while playing.
+    if (playing && drag.current === null) {
+      const x = tickToX(pos);
+      if (x > w * 0.9 || x < 0) view.current.scroll = Math.max(0, pos - (w * 0.1) / view.current.pxPerTick);
+    }
+    draw(c.getContext('2d')!, dpr, w, h, projRef.current, view.current, pos);
+  });
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const rect = wrap.current!.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const p = projRef.current;
+    const tick = xToTick(x);
+    (e.target as Element).setPointerCapture(e.pointerId);
+    if (y >= RULER_H && y < TOP) {
+      const key = `loop-${++gestureId}`;
+      const sx = tickToX(p.loop.start), ex = tickToX(p.loop.end);
+      if (Math.abs(x - sx) <= EDGE_PX) drag.current = { kind: 'loop-start', key };
+      else if (Math.abs(x - ex) <= EDGE_PX) drag.current = { kind: 'loop-end', key };
+      else if (x > sx && x < ex) drag.current = { kind: 'loop-move', grab: tick, start: p.loop.start, len: p.loop.end - p.loop.start, key };
+      else drag.current = { kind: 'loop-new', anchor: snapTick(tick, p.snap, p.timeSignature, true), key };
+    } else {
+      drag.current = { kind: 'scrub' };
+      engine?.setPosition(snapTick(tick, p.snap, p.timeSignature, true));
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const rect = wrap.current!.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const d = drag.current;
+    const p = projRef.current;
+    if (!d) {
+      const sx = tickToX(p.loop.start), ex = tickToX(p.loop.end);
+      const inLoop = y >= RULER_H && y < TOP;
+      wrap.current!.style.cursor = inLoop && (Math.abs(x - sx) <= EDGE_PX || Math.abs(x - ex) <= EDGE_PX) ? 'ew-resize' : inLoop && x > sx && x < ex ? 'grab' : 'default';
+      return;
+    }
+    const tick = xToTick(x);
+    const snapped = snapTick(tick, p.snap, p.timeSignature);
+    const min = p.snap === 'off' ? PPQ / 4 : snapSize(p.snap, p.timeSignature);
+    switch (d.kind) {
+      case 'scrub':
+        engine?.setPosition(snapTick(tick, p.snap, p.timeSignature, true));
+        break;
+      case 'loop-new': {
+        if (Math.abs(snapped - d.anchor) < min) break;
+        const start = Math.min(d.anchor, snapped), end = Math.max(d.anchor, snapped);
+        update('Set loop region', (q) => { q.loop = { enabled: true, start, end }; }, { mergeKey: d.key });
+        break;
+      }
+      case 'loop-start':
+        update('Resize loop', (q) => { q.loop.start = Math.min(snapped, q.loop.end - min); }, { mergeKey: d.key });
+        break;
+      case 'loop-end':
+        update('Resize loop', (q) => { q.loop.end = Math.max(snapped, q.loop.start + min); }, { mergeKey: d.key });
+        break;
+      case 'loop-move': {
+        const start = Math.max(0, snapTick(d.start + (tick - d.grab), p.snap, p.timeSignature));
+        update('Move loop', (q) => { q.loop.start = start; q.loop.end = start + d.len; }, { mergeKey: d.key });
+        break;
+      }
+    }
+  };
+
+  const onPointerUp = () => { drag.current = null; };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const v = view.current;
+    if (e.ctrlKey) {
+      const rect = wrap.current!.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const at = xToTick(x);
+      const barPx = v.pxPerTick * ticksPerBar(history.get().timeSignature);
+      const nextBarPx = Math.min(1200, Math.max(16, barPx * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      v.pxPerTick = nextBarPx / ticksPerBar(history.get().timeSignature);
+      v.scroll = Math.max(0, at - x / v.pxPerTick);
+    } else {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      v.scroll = Math.max(0, v.scroll + delta / v.pxPerTick);
+    }
+  };
+
+  return (
+    <div
+      className="timeline"
+      ref={wrap}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onWheel={onWheel}
+      onDoubleClick={(e) => {
+        const y = e.clientY - wrap.current!.getBoundingClientRect().top;
+        if (y >= RULER_H && y < TOP) update(projRef.current.loop.enabled ? 'Loop off' : 'Loop on', (q) => { q.loop.enabled = !q.loop.enabled; });
+      }}
+      data-testid="timeline"
+      aria-label="Arrangement timeline"
+    >
+      <canvas ref={canvas} />
+    </div>
+  );
+}
+
+function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p: Project, v: { scroll: number; pxPerTick: number }, pos: number) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = C.bg;
+  g.fillRect(0, 0, w, h);
+  const bar = ticksPerBar(p.timeSignature);
+  const beat = ticksPerBeat(p.timeSignature);
+  const x = (t: number) => (t - v.scroll) * v.pxPerTick;
+  const firstBar = Math.floor(v.scroll / bar);
+  const lastBar = Math.ceil((v.scroll + w / v.pxPerTick) / bar);
+  const barPx = bar * v.pxPerTick;
+  const beatPx = beat * v.pxPerTick;
+
+  // Alternating bar shading and grid.
+  for (let b = firstBar; b <= lastBar; b++) {
+    const bx = x(b * bar);
+    if (b % 2 === 1) { g.fillStyle = C.barAlt; g.fillRect(bx, TOP, barPx, h - TOP); }
+    if (beatPx >= 10) {
+      g.fillStyle = C.beat;
+      for (let k = 1; k < p.timeSignature.numerator; k++) g.fillRect(Math.round(bx + k * beatPx), TOP, 1, h - TOP);
+    }
+    if (beatPx >= 48) {
+      g.fillStyle = C.sub;
+      const sixteenth = (PPQ / 4) * v.pxPerTick;
+      for (let s = 0; s * sixteenth < barPx; s++) {
+        const sx = bx + s * sixteenth;
+        if (Math.abs(((s * PPQ) / 4) % beat) > 0) g.fillRect(Math.round(sx), TOP, 1, h - TOP);
+      }
+    }
+    g.fillStyle = C.line;
+    g.fillRect(Math.round(bx), TOP, 1, h - TOP);
+  }
+
+  // Loop region tint in the grid.
+  if (p.loop.enabled) {
+    g.fillStyle = C.loopTint;
+    g.fillRect(x(p.loop.start), TOP, (p.loop.end - p.loop.start) * v.pxPerTick, h - TOP);
+  }
+
+  // Ruler.
+  g.fillStyle = C.ruler;
+  g.fillRect(0, 0, w, TOP);
+  g.fillStyle = C.line;
+  g.fillRect(0, TOP - 1, w, 1);
+  g.fillRect(0, RULER_H - 1, w, 1);
+  g.font = '11px "Segoe UI", system-ui, sans-serif';
+  g.textBaseline = 'middle';
+  const labelEvery = barPx >= 40 ? 1 : barPx >= 20 ? 2 : barPx >= 10 ? 4 : 8;
+  for (let b = firstBar; b <= lastBar; b++) {
+    const bx = Math.round(x(b * bar));
+    g.fillStyle = C.line;
+    g.fillRect(bx, b % labelEvery === 0 ? 4 : 12, 1, RULER_H - (b % labelEvery === 0 ? 4 : 12));
+    if (b % labelEvery === 0) {
+      g.fillStyle = C.text;
+      g.fillText(String(b + 1), bx + 4, 11);
+    }
+    if (beatPx >= 10) {
+      for (let k = 1; k < p.timeSignature.numerator; k++) g.fillRect(Math.round(bx + k * beatPx), 16, 1, RULER_H - 16);
+    }
+  }
+
+  // Loop strip.
+  const lx = x(p.loop.start), lw = (p.loop.end - p.loop.start) * v.pxPerTick;
+  g.fillStyle = p.loop.enabled ? C.accentDim : 'rgba(255,255,255,0.04)';
+  g.fillRect(lx, RULER_H + 2, lw, LOOP_H - 4);
+  g.fillStyle = p.loop.enabled ? C.accent : C.loopOff;
+  g.fillRect(lx, RULER_H + 2, 2, LOOP_H - 4);
+  g.fillRect(lx + lw - 2, RULER_H + 2, 2, LOOP_H - 4);
+
+  // Empty state.
+  g.fillStyle = C.text;
+  g.textAlign = 'center';
+  g.fillText('No clips yet. Patterns you build with the step sequencer will be arranged here.', w / 2, TOP + (h - TOP) / 2);
+  g.textAlign = 'left';
+
+  // Playhead.
+  const px = Math.round(x(pos));
+  if (px >= -1 && px <= w + 1) {
+    g.fillStyle = C.accent;
+    g.fillRect(px, 0, 1, h);
+    g.beginPath();
+    g.moveTo(px - 5, 0); g.lineTo(px + 6, 0); g.lineTo(px + 0.5, 7); g.closePath();
+    g.fill();
+  }
+}
