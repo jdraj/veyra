@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
-import type { Project } from '../../project/model';
+import { patternTicks, stepTick, type Clip, type Project } from '../../project/model';
+import { deleteClip, moveClip, placeClip, selectPattern } from '../actions';
+import { openMenu } from '../components/ContextMenu';
 import { useFrame } from '../components/useFrame';
-import { engine, history, update, useProject, useTransportPlaying } from '../state';
+import { engine, history, setSession, update, useProject, useTransportPlaying } from '../state';
 
 /**
  * The arrangement timeline, drawn on a canvas so it stays smooth with
@@ -18,6 +20,8 @@ const RULER_H = 22;
 const LOOP_H = 14;
 const TOP = RULER_H + LOOP_H;
 const EDGE_PX = 6;
+const LANE_H = 40;
+const LANES = 8;
 
 const C = {
   bg: '#0f0f13', barAlt: '#121218', ruler: '#14141a', line: '#262631', beat: '#1a1a23', sub: '#15151c',
@@ -28,7 +32,8 @@ type Drag =
   | { kind: 'scrub' }
   | { kind: 'loop-new'; anchor: number; key: string }
   | { kind: 'loop-start' | 'loop-end'; key: string }
-  | { kind: 'loop-move'; grab: number; start: number; len: number; key: string };
+  | { kind: 'loop-move'; grab: number; start: number; len: number; key: string }
+  | { kind: 'clip'; id: string; grab: number; start: number; key: string; moved: boolean };
 
 let gestureId = 0;
 
@@ -54,6 +59,16 @@ export function Timeline() {
 
   const xToTick = (x: number) => Math.max(0, view.current.scroll + x / view.current.pxPerTick);
   const tickToX = (t: number) => (t - view.current.scroll) * view.current.pxPerTick;
+  const laneAt = (y: number) => Math.floor((y - TOP) / LANE_H);
+  const clipAt = (x: number, y: number): Clip | undefined => {
+    const p = projRef.current;
+    const lane = laneAt(y);
+    const tick = xToTick(x);
+    return [...p.clips].reverse().find((c) => {
+      const pat = p.patterns.find((q) => q.id === c.patternId);
+      return pat && c.lane === lane && tick >= c.start && tick < c.start + patternTicks(pat);
+    });
+  };
 
   useFrame(() => {
     const c = canvas.current;
@@ -88,9 +103,18 @@ export function Timeline() {
       else if (Math.abs(x - ex) <= EDGE_PX) drag.current = { kind: 'loop-end', key };
       else if (x > sx && x < ex) drag.current = { kind: 'loop-move', grab: tick, start: p.loop.start, len: p.loop.end - p.loop.start, key };
       else drag.current = { kind: 'loop-new', anchor: snapTick(tick, p.snap, p.timeSignature, true), key };
-    } else {
+    } else if (y < RULER_H) {
       drag.current = { kind: 'scrub' };
       engine?.setPosition(snapTick(tick, p.snap, p.timeSignature, true));
+    } else if (e.button === 0) {
+      const lane = laneAt(y);
+      if (lane < 0 || lane >= LANES) return;
+      const hit = clipAt(x, y);
+      if (hit) {
+        drag.current = { kind: 'clip', id: hit.id, grab: tick, start: hit.start, key: `clip-${++gestureId}`, moved: false };
+      } else {
+        placeClip(lane, snapTick(tick, p.snap === 'off' ? 'beat' : p.snap, p.timeSignature, true));
+      }
     }
   };
 
@@ -124,6 +148,13 @@ export function Timeline() {
       case 'loop-end':
         update('Resize loop', (q) => { q.loop.end = Math.max(snapped, q.loop.start + min); }, { mergeKey: d.key });
         break;
+      case 'clip': {
+        const lane = Math.min(LANES - 1, Math.max(0, laneAt(y)));
+        const start = snapTick(d.start + (tick - d.grab), p.snap, p.timeSignature);
+        d.moved = true;
+        moveClip(d.id, lane, start, d.key);
+        break;
+      }
       case 'loop-move': {
         const start = Math.max(0, snapTick(d.start + (tick - d.grab), p.snap, p.timeSignature));
         update('Move loop', (q) => { q.loop.start = start; q.loop.end = start + d.len; }, { mergeKey: d.key });
@@ -159,8 +190,22 @@ export function Timeline() {
       onPointerUp={onPointerUp}
       onWheel={onWheel}
       onDoubleClick={(e) => {
-        const y = e.clientY - wrap.current!.getBoundingClientRect().top;
+        const r = wrap.current!.getBoundingClientRect();
+        const y = e.clientY - r.top;
         if (y >= RULER_H && y < TOP) update(projRef.current.loop.enabled ? 'Loop off' : 'Loop on', (q) => { q.loop.enabled = !q.loop.enabled; });
+        const hit = y >= TOP ? clipAt(e.clientX - r.left, y) : undefined;
+        if (hit) { selectPattern(hit.patternId); setSession({ dock: 'rack' }); }
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const r = wrap.current!.getBoundingClientRect();
+        const hit = clipAt(e.clientX - r.left, e.clientY - r.top);
+        if (!hit) return;
+        const name = projRef.current.patterns.find((q) => q.id === hit.patternId)?.name ?? 'Clip';
+        openMenu(e.clientX, e.clientY, [
+          { label: 'Edit pattern in the channel rack', action: () => { selectPattern(hit.patternId); setSession({ dock: 'rack' }); } },
+          { label: 'Delete clip', action: () => deleteClip(hit.id) },
+        ], name);
       }}
       data-testid="timeline"
       aria-label="Arrangement timeline"
@@ -238,11 +283,42 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
   g.fillRect(lx, RULER_H + 2, 2, LOOP_H - 4);
   g.fillRect(lx + lw - 2, RULER_H + 2, 2, LOOP_H - 4);
 
+  // Track lanes.
+  g.fillStyle = C.line;
+  for (let l = 1; l <= LANES; l++) g.fillRect(0, TOP + l * LANE_H, w, 1);
+
+  // Clips.
+  for (const clip of p.clips) {
+    const pat = p.patterns.find((q) => q.id === clip.patternId);
+    if (!pat) continue;
+    const cx = x(clip.start), cw = patternTicks(pat) * v.pxPerTick;
+    if (cx > w || cx + cw < 0) continue;
+    const cy = TOP + clip.lane * LANE_H + 3, ch = LANE_H - 6;
+    const sel = pat.id === p.currentPatternId;
+    g.fillStyle = sel ? 'rgba(139,92,246,0.30)' : 'rgba(139,92,246,0.16)';
+    g.fillRect(cx, cy, cw, ch);
+    g.fillStyle = sel ? C.accent : 'rgba(139,92,246,0.55)';
+    g.fillRect(cx, cy, cw, 1); g.fillRect(cx, cy + ch - 1, cw, 1); g.fillRect(cx, cy, 1, ch); g.fillRect(cx + cw - 1, cy, 1, ch);
+    g.save();
+    g.beginPath(); g.rect(cx, cy, cw, ch); g.clip();
+    g.fillStyle = '#d9d0f5';
+    g.fillText(pat.name, cx + 5, cy + 9);
+    // A tiny picture of the steps.
+    g.fillStyle = 'rgba(244,244,247,0.55)';
+    for (let st = 0; st < pat.steps; st++) {
+      if (!pat.rows.some((row) => row[st] > 0)) continue;
+      g.fillRect(cx + stepTick(st, pat.swing) * v.pxPerTick, cy + ch - 9, Math.max(1, 0.6 * (960 / 4) * v.pxPerTick), 5);
+    }
+    g.restore();
+  }
+
   // Empty state.
-  g.fillStyle = C.text;
-  g.textAlign = 'center';
-  g.fillText('No clips yet. Patterns you build with the step sequencer will be arranged here.', w / 2, TOP + (h - TOP) / 2);
-  g.textAlign = 'left';
+  if (p.clips.length === 0) {
+    g.fillStyle = C.text;
+    g.textAlign = 'center';
+    g.fillText('Click a track to place the selected pattern here. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
+    g.textAlign = 'left';
+  }
 
   // Playhead.
   const px = Math.round(x(pos));

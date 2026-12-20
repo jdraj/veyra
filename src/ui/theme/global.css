@@ -84,13 +84,35 @@ button, input, select { font: inherit; color: inherit; }
 .browser { background: var(--bg-1); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .browser .list { overflow: auto; padding: 6px; }
 .browser .folder { padding: 6px 6px 4px; color: var(--text-2); font-weight: 600; font-size: 12px; }
+.browser .search {
+  display: flex; align-items: center; gap: 6px; margin: 8px 8px 2px; padding: 0 8px; height: 30px;
+  background: var(--bg-0); border: 1px solid var(--line-2); border-radius: var(--radius); color: var(--text-3);
+}
+.browser .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); }
+.browser .search input::placeholder { color: var(--text-3); }
+.browser .search .btn { height: 20px; min-width: 20px; padding: 0; }
+.tree-head {
+  display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; padding-right: 8px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer; text-align: left;
+}
+.tree-head:hover { background: var(--bg-3); color: var(--text); }
+.tree-head.depth-0 { color: var(--text); font-weight: 600; font-size: 12px; margin-top: 4px; }
+.tree-head .chev { display: inline-flex; color: var(--text-3); transition: transform 80ms; }
+.tree-head .chev.open { transform: rotate(90deg); }
+.tree-head .count { margin-left: auto; color: var(--text-3); font-size: 10px; }
 .browser .item {
   display: flex; align-items: center; gap: 8px; width: 100%;
-  height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--text-2); cursor: pointer; text-align: left;
+  height: 26px; padding-right: 6px; border-radius: var(--radius-sm);
+  color: var(--text-2); cursor: pointer;
 }
 .browser .item:hover { background: var(--bg-3); color: var(--text); }
-.browser .item .meta { margin-left: auto; color: var(--text-3); font-size: 11px; }
+.browser .item .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser .item .meta { margin-left: auto; color: var(--text-3); font-size: 10px; white-space: nowrap; }
+.browser .item .item-action {
+  display: none; margin-left: auto; height: 20px; padding: 0 8px; border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  background: var(--accent-dim); color: var(--accent-2); font-size: 11px; cursor: pointer;
+}
+.browser .item:hover .item-action { display: block; }
 .browser .hint { padding: 8px 12px; color: var(--text-3); font-size: 11px; }
 
 .timeline { position: relative; min-width: 0; min-height: 0; background: var(--bg-0); }
@@ -208,3 +230,30 @@ button, input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar-thumb { background: var(--bg-4); border-radius: 5px; border: 2px solid var(--bg-1); }
 ::-webkit-scrollbar-thumb:hover { background: var(--line-2); }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------- channel rack ---------- */
+.rack { display: flex; flex-direction: column; gap: 10px; min-width: max-content; }
+.rack-head { display: flex; align-items: center; gap: 6px; }
+.rack-head .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+.rack-grid { display: flex; flex-direction: column; gap: 3px; }
+.rack-row { display: flex; align-items: center; gap: 6px; }
+.rack-name {
+  width: 116px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-3);
+  color: var(--text-2); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden;
+}
+.rack-name .num { color: var(--text-3); font-size: 10px; width: 14px; }
+.rack-name:hover { color: var(--text); background: var(--bg-4); }
+.steps { display: grid; grid-template-columns: repeat(var(--steps), 22px); gap: 2px; }
+.step { height: 24px; border-radius: 3px; background: var(--bg-3); cursor: pointer; }
+.step.alt { background: #2a2a37; }
+.step:hover { outline: 1px solid var(--text-3); }
+.step.on { background: var(--accent); opacity: var(--vel, 1); }
+.step.now { box-shadow: inset 0 -3px 0 var(--text); }
+.step.on.now { box-shadow: inset 0 -3px 0 #fff; }
+
+.btn.rec { color: var(--text-3); }
+.btn.rec.armed { color: var(--coral); border-color: var(--coral); background: rgba(255, 154, 61, 0.12); }
+.statusbar .update { display: inline-flex; align-items: center; gap: 6px; }
+.statusbar .update b { color: var(--accent-2); font-weight: 500; }
+.statusbar .btn.small { height: 18px; font-size: 11px; padding: 0 6px; }

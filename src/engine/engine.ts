@@ -4,6 +4,8 @@ import { PolySynth } from './instruments/synth';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
 import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
+import { PatternSource, type DrumHit, type PlayMode } from './sequencer/patterns';
+import type { SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
 import { faderToGain, type Project } from '../project/model';
 
@@ -26,6 +28,7 @@ const CHOKE_GROUPS: Record<string, number> = { 'hat-closed': 1, 'hat-open': 1 };
 export class Engine {
   readonly scheduler: Scheduler;
   readonly metronome: MetronomeSource;
+  readonly patterns: PatternSource;
   private readonly master: ChannelStrip;
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
@@ -60,11 +63,12 @@ export class Engine {
     this.clicks = { accent: makeClick(ctx, 1600), normal: makeClick(ctx, 1000) };
 
     this.metronome = new MetronomeSource(() => this.project.timeSignature);
-    const sources: EventSource[] = [this.metronome];
+    this.patterns = new PatternSource(() => this.project);
+    const sources: EventSource[] = [this.metronome, this.patterns];
     this.scheduler = new Scheduler({
       now: () => ctx.currentTime,
       tempo: () => this.project.tempo,
-      loop: () => this.project.loop,
+      loop: () => (this.patterns.mode === 'pattern' ? this.patterns.patternLoop() : this.project.loop),
       sources: () => sources,
       dispatch: (ev, time) => this.dispatch(ev, time),
     });
@@ -149,6 +153,20 @@ export class Engine {
     return this.scheduler.positionAt(this.ctx.currentTime - this.outputLatency);
   }
 
+  get playMode(): PlayMode {
+    return this.patterns.mode;
+  }
+
+  /** Pattern mode loops the selected pattern; song mode plays the timeline. */
+  setPlayMode(mode: PlayMode): void {
+    if (mode === this.patterns.mode) return;
+    this.patterns.mode = mode;
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) this.stop();
+    this.stoppedTick = mode === 'song' && this.project.loop.enabled ? this.project.loop.start : 0;
+    if (wasPlaying) this.play();
+  }
+
   setMetronome(enabled: boolean, volume: number): void {
     this.metronome.enabled = enabled;
     this.clickOut.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)), this.ctx.currentTime, 0.01);
@@ -199,6 +217,19 @@ export class Engine {
     this.previewSrc = src;
   }
 
+  /** Hear a synth preset without loading it: a short phrase on a throwaway synth. */
+  previewPreset(params: SynthParams): void {
+    this.resume();
+    const synth = new PolySynth(this.ctx, this.previewOut, params);
+    const t = this.ctx.currentTime + 0.02;
+    const notes = params.attack > 0.3 ? [[48, 0], [55, 0], [60, 0], [64, 0]] : [[48, 0], [55, 0.18], [60, 0.36]];
+    const hold = params.attack > 0.3 ? 1.6 : 0.16;
+    for (const [n, d] of notes) {
+      synth.noteOn(n, 0.8, t + d);
+      synth.noteOff(n, t + d + hold);
+    }
+  }
+
   // ---------- information ----------
 
   meters(): { master: number; channels: Record<string, number> } {
@@ -241,6 +272,16 @@ export class Engine {
       src.buffer = accent ? this.clicks.accent : this.clicks.normal;
       src.connect(this.clickOut);
       src.start(time);
+    } else if (ev.source === 'drums') {
+      const { pad, velocity } = ev.data as DrumHit;
+      this.drums.trigger(pad, velocity, time);
+      if (this.live) {
+        const id = setTimeout(() => {
+          this.pending.delete(id);
+          this.emit({ type: 'pad', pad, velocity });
+        }, Math.max(0, (time - this.ctx.currentTime + this.outputLatency) * 1000));
+        this.pending.add(id);
+      }
     }
   }
 

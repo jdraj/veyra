@@ -7,7 +7,7 @@ import { PPQ, type Snap, type TimeSignature } from '../engine/transport/timing';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -46,6 +46,7 @@ export interface DrumChannel extends ChannelBase {
 export interface SynthChannel extends ChannelBase {
   kind: 'synth';
   synth: SynthParams;
+  presetName?: string;
 }
 
 export type Channel = DrumChannel | SynthChannel;
@@ -54,6 +55,31 @@ export interface LoopSettings {
   enabled: boolean;
   start: number; // ticks
   end: number; // ticks
+}
+
+/** Step lengths offered for patterns (in 16th-note steps). */
+export const PATTERN_LENGTHS = [16, 32, 48, 64];
+export const STEP_TICKS = PPQ / 4;
+
+/**
+ * A drum pattern: one row of steps per drum pad. Each step holds a velocity
+ * (0 = off, 1..127 = on). Swing is 50 (straight) to 75 (heavy shuffle), the
+ * same scale as the MPK mini's swing setting.
+ */
+export interface Pattern {
+  id: string;
+  name: string;
+  steps: number;
+  swing: number;
+  rows: number[][]; // [pad][step]
+}
+
+/** A pattern placed on the arrangement timeline. */
+export interface Clip {
+  id: string;
+  patternId: string;
+  lane: number;
+  start: number; // ticks
 }
 
 export interface Project {
@@ -66,6 +92,9 @@ export interface Project {
   snap: Snap;
   master: { volume: number };
   channels: Channel[];
+  patterns: Pattern[];
+  currentPatternId: string;
+  clips: Clip[];
 }
 
 export const STARTER_KIT_ID = 'veyra-starter';
@@ -79,6 +108,28 @@ export function defaultSynth(): SynthParams {
     wave: 'sawtooth', cutoff: 2400, resonance: 2, envAmount: 0.35,
     attack: 0.005, decay: 0.3, sustain: 0.6, release: 0.25, detune: 7,
   };
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function createPattern(name: string, steps = 16, id = newId('pat')): Pattern {
+  return { id, name, steps, swing: 50, rows: Array.from({ length: 16 }, () => new Array(steps).fill(0)) };
+}
+
+export function patternTicks(p: Pattern): number {
+  return p.steps * STEP_TICKS;
+}
+
+/** Where a step really starts, after swing pushes every second 16th late. */
+export function stepTick(step: number, swing: number): number {
+  const eighth = Math.floor(step / 2) * PPQ / 2;
+  return step % 2 === 0 ? eighth : eighth + Math.round((Math.min(75, Math.max(50, swing)) / 100) * (PPQ / 2));
+}
+
+export function currentPattern(p: Project): Pattern {
+  return p.patterns.find((x) => x.id === p.currentPatternId) ?? p.patterns[0];
 }
 
 export function createDefaultProject(): Project {
@@ -103,6 +154,9 @@ export function createDefaultProject(): Project {
         synth: defaultSynth(),
       },
     ],
+    patterns: [createPattern('Pattern 1', 16, 'pat-1')],
+    currentPatternId: 'pat-1',
+    clips: [],
   };
 }
 

@@ -1,5 +1,5 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { createDefaultProject, defaultSynth, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Project } from './model';
+import { createDefaultProject, createPattern, defaultSynth, PATTERN_LENGTHS, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Pattern, type Project } from './model';
 
 /**
  * Saving and opening `.veyra` project files. Files carry a format version so
@@ -58,6 +58,9 @@ export function parseProject(text: string): ParseResult {
     snap: SNAP_OPTIONS.includes(raw.snap) ? raw.snap : base.snap,
     master: { volume: num(raw.master?.volume, base.master.volume, 0, 1, 'Master volume') },
     channels: [],
+    patterns: [],
+    currentPatternId: '',
+    clips: [],
   };
   if (p.loop.end <= p.loop.start) {
     p.loop = base.loop;
@@ -109,5 +112,33 @@ export function parseProject(text: string): ParseResult {
     }
     p.channels.push(ch);
   }
+
+  // Patterns (added in version 2; version 1 projects get one empty pattern).
+  const rawPatterns: any[] = Array.isArray(raw.patterns) ? raw.patterns : [];
+  for (const rp of rawPatterns) {
+    if (!rp || typeof rp.id !== 'string') continue;
+    const steps = PATTERN_LENGTHS.includes(rp.steps) ? rp.steps : 16;
+    const pat: Pattern = createPattern(typeof rp.name === 'string' ? rp.name.slice(0, 60) : 'Pattern', steps, rp.id);
+    pat.swing = num(rp.swing, 50, 50, 75, 'Pattern swing');
+    for (let r = 0; r < 16; r++) {
+      const row = Array.isArray(rp.rows?.[r]) ? rp.rows[r] : [];
+      for (let s2 = 0; s2 < steps; s2++) {
+        const v = row[s2];
+        pat.rows[r][s2] = typeof v === 'number' && v >= 0 && v <= 127 ? Math.round(v) : 0;
+      }
+    }
+    if (!p.patterns.some((x) => x.id === pat.id)) p.patterns.push(pat);
+  }
+  if (p.patterns.length === 0) p.patterns = base.patterns;
+  p.currentPatternId = p.patterns.some((x) => x.id === raw.currentPatternId) ? raw.currentPatternId : p.patterns[0].id;
+  const rawClips: any[] = Array.isArray(raw.clips) ? raw.clips : [];
+  for (const rc of rawClips) {
+    if (!rc || typeof rc.id !== 'string' || !p.patterns.some((x) => x.id === rc.patternId)) continue;
+    const clip: Clip = { id: rc.id, patternId: rc.patternId, lane: num(rc.lane, 0, 0, 63, 'Clip lane'), start: num(rc.start, 0, 0, 1e9, 'Clip position') };
+    p.clips.push(clip);
+  }
+  const synthRaw = rawChannels.find((rc) => rc?.kind === 'synth');
+  const synthCh = p.channels.find((c) => c.kind === 'synth');
+  if (synthCh && synthCh.kind === 'synth' && typeof synthRaw?.presetName === 'string') synthCh.presetName = synthRaw.presetName.slice(0, 60);
   return { project: p, warnings };
 }

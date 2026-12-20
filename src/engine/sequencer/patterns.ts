@@ -1,0 +1,49 @@
+import type { EventSource, SchedEvent } from '../scheduler/scheduler';
+import { currentPattern, patternTicks, stepTick, type Pattern, type Project } from '../../project/model';
+
+export type PlayMode = 'pattern' | 'song';
+
+export interface DrumHit { pad: number; velocity: number }
+
+/** Push every step of `pat` that starts in [from, to) (pattern-local ticks), shifted by `offset`. */
+function collectPattern(pat: Pattern, from: number, to: number, offset: number, out: SchedEvent[]): void {
+  for (let s = 0; s < pat.steps; s++) {
+    const t = stepTick(s, pat.swing);
+    if (t < from || t >= to) continue;
+    for (let pad = 0; pad < pat.rows.length; pad++) {
+      const v = pat.rows[pad][s];
+      if (v > 0) out.push({ tick: t + offset, source: 'drums', data: { pad, velocity: v / 127 } satisfies DrumHit });
+    }
+  }
+}
+
+/**
+ * Turns patterns into drum hits. In pattern mode the selected pattern repeats
+ * from tick 0; in song mode every clip on the timeline plays its pattern.
+ */
+export class PatternSource implements EventSource {
+  readonly id = 'patterns';
+  mode: PlayMode = 'pattern';
+
+  constructor(private readonly project: () => Project) {}
+
+  /** The region playback should loop in pattern mode. */
+  patternLoop(): { enabled: boolean; start: number; end: number } {
+    return { enabled: true, start: 0, end: patternTicks(currentPattern(this.project())) };
+  }
+
+  collect(fromTick: number, toTick: number, out: SchedEvent[]): void {
+    const p = this.project();
+    if (this.mode === 'pattern') {
+      collectPattern(currentPattern(p), fromTick, toTick, 0, out);
+      return;
+    }
+    for (const clip of p.clips) {
+      const pat = p.patterns.find((x) => x.id === clip.patternId);
+      if (!pat) continue;
+      const end = clip.start + patternTicks(pat);
+      if (end <= fromTick || clip.start >= toTick) continue;
+      collectPattern(pat, Math.max(0, fromTick - clip.start), Math.min(end, toTick) - clip.start, clip.start, out);
+    }
+  }
+}

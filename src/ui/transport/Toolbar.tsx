@@ -4,6 +4,7 @@ import { Icon, Logo } from '../components/icons';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
 import { useFrame } from '../components/useFrame';
+import { setPlayMode, setRecording } from '../actions';
 import { engine, history, newProject, openProject, saveProject, setSession, update, useHistoryMeta, useProject, useSession, useTransportPlaying } from '../state';
 
 const SNAP_LABELS: Record<Snap, string> = { bar: 'Bar', beat: 'Beat', '1/8': '1/8', '1/16': '1/16', off: 'Off' };
@@ -26,8 +27,21 @@ export function Toolbar() {
       </div>
       <div className="sep" />
 
+      <div className="seg" role="group" aria-label="Play mode" title="Pattern: loop the selected pattern. Song: play the timeline.">
+        <button className={session.playMode === 'pattern' ? 'on' : ''} aria-pressed={session.playMode === 'pattern'} onClick={() => setPlayMode('pattern')} style={{ height: 30 }}>Pattern</button>
+        <button className={session.playMode === 'song' ? 'on' : ''} aria-pressed={session.playMode === 'song'} onClick={() => setPlayMode('song')} style={{ height: 30 }}>Song</button>
+      </div>
+
       <div className="group">
         <button className={`btn${playing ? ' on' : ''}`} title="Play / pause (Space)" aria-label="Play" aria-pressed={playing} onClick={() => engine?.togglePlay()} disabled={!engine}><Icon.play /></button>
+        <button
+          className={`btn rec${session.recording ? ' armed' : ''}`}
+          title="Record (R): while playing, pad hits are written into the current pattern on the nearest step"
+          aria-label="Record"
+          aria-pressed={session.recording}
+          onClick={() => setRecording(!session.recording)}
+          disabled={!engine}
+        ><Icon.record /></button>
         <button className="btn" title="Stop (returns to where playback started; press again to go to the start)" aria-label="Stop" onClick={() => engine?.stop()} disabled={!engine}><Icon.stop /></button>
         <button
           className={`btn${project.loop.enabled ? ' on' : ''}`}

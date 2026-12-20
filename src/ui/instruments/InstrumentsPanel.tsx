@@ -4,7 +4,7 @@ import { noteName } from '../../midi/messages';
 import type { Channel, DrumChannel, OscWave, SynthChannel } from '../../project/model';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
-import { engine, kit, update, useEngineEvent, useProject } from '../state';
+import { engine, hitPad, kit, update, useEngineEvent, useProject } from '../state';
 
 export function InstrumentsPanel() {
   const project = useProject();
@@ -64,7 +64,7 @@ function DrumCard({ ch }: { ch: DrumChannel }) {
           // Lower on the pad = softer, like a real pad.
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           const vel = 0.45 + 0.55 * (1 - (e.clientY - r.top) / r.height);
-          engine?.triggerPad(i, vel);
+          hitPad(i, vel);
         }}
         title={`Pad ${i + 1}: ${sound?.name ?? 'empty'}. Click to play (higher = louder).`}
       >
@@ -109,7 +109,7 @@ function SynthCard({ ch }: { ch: SynthChannel }) {
     <section className="card" aria-label="Synth">
       <div className="card-head">
         <span className="name">{ch.name}</span>
-        <span className="sub">Two oscillators, low-pass filter</span>
+        <span className="sub">{ch.presetName ?? 'Init'}</span>
         <div className="tools">
           <div className="seg" role="group" aria-label="Waveform">
             {WAVES.map((w) => (

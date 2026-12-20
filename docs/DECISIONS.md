@@ -70,3 +70,27 @@ newer Veyra are refused with a clear message instead of being misread.
 
 `scripts/build-starter-kit.mjs` generates the 16 starter drum sounds. This
 means the kit has no licensing questions and is fully ours to reuse in packs.
+
+## 9. Patterns, swing and song mode (phase 2)
+
+Drum patterns store one velocity per 16th step per pad (0 = off), which keeps
+files small and edits simple. Swing uses the MPK mini's scale (50% straight to
+75%) and only moves every second 16th, so steps stay on the grid you see.
+Pattern mode loops the selected pattern; song mode plays pattern clips placed
+on the timeline. Both go through the same scheduler and sampler as everything
+else, so they are exactly as tight as the metronome tests show.
+
+## 10. Packs
+
+Built-in packs (`src/packs`) are plain data: drum kits, synth presets and beat
+sets (rows written as `x---x---` strings keyed by sound, so a beat set works
+with any kit that has those sounds). Packs you build later will use the same
+shapes, so the browser groups and searches them the same way.
+
+## 11. Updates through GitHub Releases
+
+Every push to `main` builds a Windows installer with a new version number
+(major.minor from package.json, patch = build number) and publishes it as a
+GitHub Release. The app uses electron-updater to look for a newer release. It
+never downloads or installs without a click, because a DAW restarting in the
+middle of a session would lose work.
