@@ -31,11 +31,15 @@ export interface MidiOutputs {
   deviceChange?(device: MidiDevice, connected: boolean): void;
 }
 
+export interface MidiOutputPort { id: string; name: string; connected: boolean }
+
 export interface MonitorEntry { at: number; device: string; text: string }
 
 export class MidiManager {
   status: MidiStatus = 'starting';
   devices = new Map<string, MidiDevice>();
+  /** Ports Veyra can send to (for MIDI clock out). */
+  outputs = new Map<string, MidiOutputPort>();
   readonly mappings: MappingStore;
   learnTarget: string | null = null;
   errorMessage = '';
@@ -67,8 +71,10 @@ export class MidiManager {
     this.access.onstatechange = (e) => {
       const port = (e as MIDIConnectionEvent).port;
       if (port?.type === 'input') this.syncInputs(true);
+      else if (port?.type === 'output') this.syncOutputs();
     };
     this.syncInputs(false);
+    this.syncOutputs();
     this.setStatus('ready');
   }
 
@@ -110,6 +116,24 @@ export class MidiManager {
       return;
     }
     this.out.action(action, device);
+  }
+
+  /**
+   * Send bytes to the output called `name`. `timestamp` is in
+   * performance.now() milliseconds; the browser holds the message until then.
+   * Returns false if there is no such connected output.
+   */
+  send(name: string, bytes: number[], timestamp?: number): boolean {
+    if (!this.access) return false;
+    let sent = false;
+    this.access.outputs.forEach((o) => {
+      if (sent || o.name !== name || o.state !== 'connected') return;
+      try {
+        o.send(bytes, timestamp);
+        sent = true;
+      } catch { /* port went away mid-send */ }
+    });
+    return sent;
   }
 
   subscribe(fn: () => void): () => void {
@@ -154,6 +178,16 @@ export class MidiManager {
         if (notify) this.out.deviceChange?.(dev, false);
       }
     }
+    this.bump();
+  }
+
+  private syncOutputs(): void {
+    if (!this.access) return;
+    const next = new Map<string, MidiOutputPort>();
+    this.access.outputs.forEach((o) => {
+      next.set(o.id, { id: o.id, name: o.name ?? 'MIDI output', connected: o.state === 'connected' });
+    });
+    this.outputs = next;
     this.bump();
   }
 

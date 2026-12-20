@@ -4,7 +4,9 @@ import { PolySynth } from './instruments/synth';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
 import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
-import { PatternSource, type DrumHit, type PlayMode } from './sequencer/patterns';
+import { PatternSource, type DrumHit, type PlayMode, type SynthNote } from './sequencer/patterns';
+import { MidiClockSource } from './transport/midiClock';
+import { secondsPerTick } from './transport/timing';
 import type { SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
 import { faderToGain, type Project } from '../project/model';
@@ -29,6 +31,12 @@ export class Engine {
   readonly scheduler: Scheduler;
   readonly metronome: MetronomeSource;
   readonly patterns: PatternSource;
+  readonly midiClock = new MidiClockSource();
+  /**
+   * Where MIDI clock bytes go. `time` is the audio-clock time the byte should
+   * take effect; the UI layer converts it for the MIDI port. Unset = no clock out.
+   */
+  midiOut: ((bytes: number[], time: number) => void) | null = null;
   private readonly master: ChannelStrip;
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
@@ -64,7 +72,7 @@ export class Engine {
 
     this.metronome = new MetronomeSource(() => this.project.timeSignature);
     this.patterns = new PatternSource(() => this.project);
-    const sources: EventSource[] = [this.metronome, this.patterns];
+    const sources: EventSource[] = [this.metronome, this.patterns, this.midiClock];
     this.scheduler = new Scheduler({
       now: () => ctx.currentTime,
       tempo: () => this.project.tempo,
@@ -109,7 +117,9 @@ export class Engine {
     if (this.isPlaying) return;
     this.resume();
     this.playStartTick = this.stoppedTick;
-    this.scheduler.start(this.stoppedTick, this.ctx.currentTime + 0.05);
+    const startAt = this.ctx.currentTime + 0.05;
+    if (this.midiClock.enabled) this.midiOut?.([0xfa], startAt); // Start
+    this.scheduler.start(this.stoppedTick, startAt);
     this.clock ??= new WorkerClock(() => this.scheduler.pump());
     this.clock.start();
     this.emit({ type: 'transport', playing: true });
@@ -127,6 +137,8 @@ export class Engine {
     for (const id of this.pending) clearTimeout(id);
     this.pending.clear();
     this.drums.stopAll();
+    this.synth.stopScheduled();
+    if (this.midiClock.enabled) this.midiOut?.([0xfc], this.ctx.currentTime); // Stop
     this.stoppedTick = this.playStartTick;
     this.emit({ type: 'transport', playing: false });
   }
@@ -141,6 +153,7 @@ export class Engine {
     const t = Math.max(0, Math.round(tick));
     if (this.isPlaying) {
       this.playStartTick = t;
+      this.synth.stopScheduled();
       this.scheduler.start(t, this.ctx.currentTime + 0.03);
     } else {
       this.stoppedTick = t;
@@ -165,6 +178,13 @@ export class Engine {
     if (wasPlaying) this.stop();
     this.stoppedTick = mode === 'song' && this.project.loop.enabled ? this.project.loop.start : 0;
     if (wasPlaying) this.play();
+  }
+
+  /** Send MIDI clock (and start/stop) through `midiOut` while playing. */
+  setMidiClock(enabled: boolean): void {
+    if (enabled === this.midiClock.enabled) return;
+    this.midiClock.enabled = enabled;
+    if (this.isPlaying) this.midiOut?.([enabled ? 0xfa : 0xfc], this.ctx.currentTime);
   }
 
   setMetronome(enabled: boolean, volume: number): void {
@@ -272,6 +292,11 @@ export class Engine {
       src.buffer = accent ? this.clicks.accent : this.clicks.normal;
       src.connect(this.clickOut);
       src.start(time);
+    } else if (ev.source === 'synth') {
+      const n = ev.data as SynthNote;
+      this.synth.playNote(n.pitch, n.velocity, time, time + n.length * secondsPerTick(this.project.tempo));
+    } else if (ev.source === 'midiclock') {
+      this.midiOut?.([0xf8], time);
     } else if (ev.source === 'drums') {
       const { pad, velocity } = ev.data as DrumHit;
       this.drums.trigger(pad, velocity, time);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getTarget } from '../../project/targets';
-import { midi, useMidiVersion } from '../state';
+import { midi, setSession, useMidiVersion, useSession } from '../state';
 
 const STATUS_TEXT = {
   starting: 'Looking for MIDI devices...',
@@ -12,6 +12,9 @@ const STATUS_TEXT = {
 
 export function MidiPanel() {
   useMidiVersion();
+  const session = useSession();
+  const outputs = [...midi.outputs.values()].filter((o) => o.connected);
+  const clockMissing = session.clockOut && !outputs.some((o) => o.name === session.clockOut);
   const [, setNow] = useState(0);
   // Re-render a few times a second so the activity lights fade.
   useEffect(() => {
@@ -64,6 +67,24 @@ export function MidiPanel() {
           <div className="empty" style={{ marginTop: 8 }}>
             Pads on channel 10 play the drums, keys play the synth, and the joystick bends pitch and opens the filter.
             Right-click any knob in Veyra and choose MIDI Learn to control it from your hardware.
+          </div>
+
+          <div className="bank-label" style={{ marginTop: 14 }}>MIDI clock out</div>
+          <div className="clock-row">
+            <select
+              aria-label="Send MIDI clock to"
+              value={session.clockOut ?? ''}
+              onChange={(e) => setSession({ clockOut: e.target.value || null })}
+              data-testid="clock-out"
+            >
+              <option value="">Off</option>
+              {outputs.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
+              {clockMissing && <option value={session.clockOut!}>{session.clockOut} (not connected)</option>}
+            </select>
+          </div>
+          <div className="empty" style={{ marginTop: 6 }}>
+            Sends Veyra's tempo, start and stop to your controller while playing, so its arpeggiator follows the beat.
+            On the MPK mini MK3, set the arpeggiator clock to External in the MPK mini MK3 Program Editor.
           </div>
         </section>
 

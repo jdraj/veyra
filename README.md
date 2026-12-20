@@ -59,12 +59,34 @@ needed. Veyra recognises it and applies its profile:
 The **MIDI** tab shows connected devices, the current mappings and a live
 monitor of incoming messages.
 
+**Arpeggiator in time with Veyra:** in the MIDI tab, set **MIDI clock out** to
+your MPK mini. In the MPK mini MK3 Program Editor, set the arpeggiator's clock
+to External. The arpeggiator then follows Veyra's tempo while Veyra plays.
+
+## Melodies and recording
+
+- **Piano Roll** tab: click to add a note, drag to move, drag its end to
+  resize, right-click to delete, Alt + scroll to change velocity. Pick the
+  song's key and scale to highlight the notes that fit; **Snap to scale** keeps
+  new notes in key.
+- **Record over a beat:** in Pattern mode, press R, then Space. Play pads or
+  keys; pads go into the channel rack, keys into the piano roll, snapped to the
+  piano roll's grid (choose Off for exact timing). Each loop adds to what's
+  there.
+
+## Your own samples
+
+Click **Import samples...** in the browser, or drop audio files onto the
+browser, a pad, or a channel rack row. Drag any sound from the browser onto a
+pad to swap it. Right-click a pad to load a file or go back to the starter
+sound.
+
 ## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
 | Space | Play / pause |
-| R | Record on/off (pad hits go into the current pattern) |
+| R | Record on/off (pads into the channel rack, keys into the piano roll) |
 | L | Loop on/off |
 | M | Metronome on/off |
 | Ctrl+Z, Ctrl+Y | Undo, redo |

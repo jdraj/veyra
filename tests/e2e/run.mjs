@@ -18,7 +18,9 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 // A fake MPK mini MK3, plugged in through the Web MIDI API.
 await page.addInitScript(() => {
   const input = { id: 'fake-mpk', name: 'MPK mini 3', manufacturer: 'AKAI', state: 'connected', type: 'input', onmidimessage: null };
-  const access = { inputs: new Map([[input.id, input]]), outputs: new Map(), onstatechange: null, sysexEnabled: false };
+  window.__midiOut = [];
+  const output = { id: 'fake-mpk-out', name: 'MPK mini 3', manufacturer: 'AKAI', state: 'connected', type: 'output', send: (bytes, ts) => window.__midiOut.push({ b: bytes[0], ts: ts ?? performance.now() }) };
+  const access = { inputs: new Map([[input.id, input]]), outputs: new Map([[output.id, output]]), onstatechange: null, sysexEnabled: false };
   Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access });
   window.__midiSend = (bytes) => input.onmidimessage?.({ data: new Uint8Array(bytes) });
 });
@@ -267,6 +269,152 @@ await check('song mode: place pattern clips on the timeline and play them', asyn
   await page.screenshot({ path: 'test-results/song.png' });
   await page.keyboard.press('Space');
   await page.getByRole('button', { name: 'Pattern' }).click();
+});
+
+await check('synth notes from the piano roll play on time (offline render)', async () => {
+  const onset = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const p = v.createDefaultProject();
+    p.patterns[0].notes.push({ id: 'n1', pitch: 60, start: 960, length: 480, velocity: 110 });
+    const buf = await v.renderOffline(p, { seconds: 1.2, sampleRate: 48000, kit: v.kit });
+    const d = buf.getChannelData(0);
+    let first = -1, peakAfterEnd = 0;
+    for (let i = 0; i < d.length; i++) {
+      if (first < 0 && Math.abs(d[i]) > 0.002) first = i;
+      if (i > 48000) peakAfterEnd = Math.max(peakAfterEnd, Math.abs(d[i]));
+    }
+    return { first, peakAfterEnd };
+  });
+  // Beat 2 at 120 BPM = 24000 samples. The note is half a beat; release fades it out by ~0.85 s.
+  assert.ok(onset.first >= 24000 && onset.first < 24000 + 96, `note started at ${onset.first}`);
+  assert.ok(onset.peakAfterEnd < 0.01, `note still sounding: ${onset.peakAfterEnd}`);
+});
+
+await check('piano roll: click adds a note, drag moves it, right-click deletes it', async () => {
+  await page.getByRole('tab', { name: 'Piano Roll' }).click();
+  const grid = page.getByTestId('piano-grid');
+  await grid.waitFor();
+  const before = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.length; });
+  const box = await grid.boundingBox();
+  const scroll = await page.getByTestId('piano-roll').boundingBox();
+  // The middle of a row in the visible part of the roll, 3 steps in.
+  const x = box.x + 26 * 2 + 5, y = box.y + Math.ceil((scroll.y + 60 - box.y) / 13) * 13 + 6;
+  await page.mouse.click(x, y);
+  let notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  assert.equal(notes.length, before + 1);
+  const added = notes[notes.length - 1];
+  assert.equal(added.start, 480);
+  // Drag it one step right and one row up.
+  await page.mouse.move(x + 3, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 3 + 26, y - 13, { steps: 4 });
+  await page.mouse.up();
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  const moved = notes.find((n) => n.id === added.id);
+  assert.equal(moved.start, 720);
+  assert.equal(moved.pitch, added.pitch + 1);
+  await page.screenshot({ path: 'test-results/piano-roll.png' });
+  await page.mouse.click(x + 26 + 4, y - 13, { button: 'right' });
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  assert.equal(notes.length, before);
+  await page.keyboard.press('Control+z');
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  assert.equal(notes.length, before + 1);
+});
+
+await check('snap to scale keeps new notes in key', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('k', (p) => { p.key = { root: 0, scale: 'major', snapToScale: true }; }));
+  const pitches = await page.evaluate(() => {
+    const v = window.__veyra;
+    const p = v.history.get();
+    return p.key;
+  });
+  assert.equal(pitches.scale, 'major');
+  const grid = page.getByTestId('piano-grid');
+  const box = await grid.boundingBox();
+  const scroll = await page.getByTestId('piano-roll').boundingBox();
+  const top = box.y + Math.ceil((scroll.y + 20 - box.y) / 13) * 13 + 6;
+  for (let r = 0; r < 12; r++) await page.mouse.click(box.x + 26 * 8 + 5, top + r * 13);
+  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.filter((n) => n.start === 1920); });
+  assert.ok(notes.length >= 7, `only ${notes.length} notes`);
+  for (const n of notes) assert.ok([0, 2, 4, 5, 7, 9, 11].includes(n.pitch % 12), `pitch ${n.pitch} is not in C major`);
+  await page.evaluate(() => window.__veyra.history.apply('k', (p) => { p.key.snapToScale = false; }));
+});
+
+await check('record keys: notes played over the loop land in the piano roll', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('clear', (p) => { p.patterns.find((x) => x.id === p.currentPatternId).notes = []; }));
+  await page.getByRole('button', { name: 'Record' }).click();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__midiSend([0x90, 67, 100]));
+  await page.waitForTimeout(260);
+  await page.evaluate(() => window.__midiSend([0x80, 67, 0]));
+  await page.evaluate(() => window.__midiSend([0x90, 70, 90]));
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Space'); // stop while the key is held: the note still lands
+  await page.getByRole('button', { name: 'Record' }).click();
+  await page.evaluate(() => window.__midiSend([0x80, 70, 0]));
+  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  assert.equal(notes.length, 2, JSON.stringify(notes));
+  const g = notes.find((n) => n.pitch === 67);
+  assert.ok(g && g.start % 240 === 0 && g.length >= 240, JSON.stringify(g));
+  assert.ok(Math.abs(g.velocity - 100) <= 1);
+  await page.locator('.roll-preview, [data-testid="piano-grid"]').first().waitFor();
+});
+
+await check('MIDI clock out: 24 pulses per beat, with start and stop', async () => {
+  await page.getByRole('tab', { name: 'MIDI' }).click();
+  await page.getByTestId('clock-out').selectOption('MPK mini 3');
+  await page.evaluate(() => { window.__midiOut.length = 0; });
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(1100);
+  await page.keyboard.press('Space');
+  const out = await page.evaluate(() => window.__midiOut);
+  assert.equal(out[0].b, 0xfa, 'starts with Start');
+  assert.equal(out[out.length - 1].b, 0xfc, 'ends with Stop');
+  const pulses = out.filter((m) => m.b === 0xf8);
+  // 120 BPM = 48 pulses a second; allow for the lookahead.
+  assert.ok(pulses.length >= 40 && pulses.length <= 62, `${pulses.length} pulses`);
+  const gaps = pulses.slice(1, 30).map((m, i) => m.ts - pulses[i].ts);
+  for (const gap of gaps) assert.ok(Math.abs(gap - 1000 / 48) < 2, `pulse gap ${gap.toFixed(2)} ms`);
+  await page.getByTestId('clock-out').selectOption('');
+});
+
+// A short 440 Hz WAV, built here so the test needs no files.
+function wav(seconds = 0.2, sr = 44100) {
+  const n = Math.round(seconds * sr);
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24);
+  b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 12000 * (1 - i / n)), 44 + i * 2);
+  return b;
+}
+
+await check('load your own sample onto a pad, and it stays in My samples', async () => {
+  await page.getByRole('tab', { name: 'Instruments' }).click();
+  await page.getByTestId('pad-16').click({ button: 'right' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: /Load sample/ }).click()]);
+  await chooser.setFiles({ name: 'My Vox.wav', mimeType: 'audio/wav', buffer: wav() });
+  await page.waitForFunction(() => window.__veyra.history.get().channels[0].pads[15].soundId.startsWith('user:'));
+  assert.match(await page.getByTestId('pad-16').textContent(), /My Vox/);
+  await page.getByTestId('pad-16').click();
+  await page.waitForFunction(() => window.__veyra.engine.meters().channels.drums > 0.05, null, { timeout: 2000 });
+  const item = page.locator('[data-testid^="sample/user:"]');
+  await item.first().waitFor();
+  assert.equal(await item.count(), 1);
+  await page.screenshot({ path: 'test-results/samples.png' });
+  // Import the same file again from the browser: no duplicate.
+  const [chooser2] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('import-samples').click()]);
+  await chooser2.setFiles({ name: 'My Vox.wav', mimeType: 'audio/wav', buffer: wav() });
+  await page.waitForTimeout(300);
+  assert.equal(await item.count(), 1);
+});
+
+await check('latency setting is offered from the status bar', async () => {
+  await page.getByTestId('latency').click();
+  await page.getByRole('menuitem', { name: /Standard/ }).click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('veyra.prefs.v1')).audioBuffer), 'standard');
 });
 
 await check('no errors in the console', async () => {

@@ -1,5 +1,6 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { createDefaultProject, createPattern, defaultSynth, PATTERN_LENGTHS, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Pattern, type Project } from './model';
+import { createDefaultProject, createPattern, defaultSynth, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Note, type Pattern, type Project } from './model';
+import { isScaleId } from './scales';
 
 /**
  * Saving and opening `.veyra` project files. Files carry a format version so
@@ -61,6 +62,11 @@ export function parseProject(text: string): ParseResult {
     patterns: [],
     currentPatternId: '',
     clips: [],
+    key: {
+      root: Number.isInteger(raw.key?.root) && raw.key.root >= 0 && raw.key.root < 12 ? raw.key.root : base.key.root,
+      scale: isScaleId(raw.key?.scale) ? raw.key.scale : base.key.scale,
+      snapToScale: bool(raw.key?.snapToScale, base.key.snapToScale),
+    },
   };
   if (p.loop.end <= p.loop.start) {
     p.loop = base.loop;
@@ -127,6 +133,19 @@ export function parseProject(text: string): ParseResult {
         pat.rows[r][s2] = typeof v === 'number' && v >= 0 && v <= 127 ? Math.round(v) : 0;
       }
     }
+    // Piano roll notes (added in version 3). Bad notes are dropped, not repaired.
+    const rawNotes: any[] = Array.isArray(rp.notes) ? rp.notes : [];
+    let dropped = 0;
+    for (const rn of rawNotes) {
+      const ok = rn && Number.isInteger(rn.pitch) && rn.pitch >= 0 && rn.pitch <= 127
+        && typeof rn.start === 'number' && rn.start >= 0 && rn.start < patternTicks(pat)
+        && typeof rn.length === 'number' && rn.length > 0 && rn.length <= patternTicks(pat)
+        && typeof rn.velocity === 'number' && rn.velocity >= 1 && rn.velocity <= 127;
+      if (!ok) { dropped++; continue; }
+      const note: Note = { id: typeof rn.id === 'string' ? rn.id : newId('note'), pitch: rn.pitch, start: Math.round(rn.start), length: Math.round(rn.length), velocity: Math.round(rn.velocity) };
+      pat.notes.push(note);
+    }
+    if (dropped) warnings.push(`${dropped} invalid note${dropped > 1 ? 's were' : ' was'} removed from ${pat.name}.`);
     if (!p.patterns.some((x) => x.id === pat.id)) p.patterns.push(pat);
   }
   if (p.patterns.length === 0) p.patterns = base.patterns;

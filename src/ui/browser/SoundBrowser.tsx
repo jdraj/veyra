@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
 import type { PresetCategory } from '../../packs/types';
 import { STARTER_PAD_ORDER } from '../../project/model';
-import { addBeatSet, loadSynthPreset } from '../actions';
+import { addBeatSet, deleteSample, importSamples, loadSynthPreset, pickAudioFiles, SOUND_MIME } from '../actions';
 import { Icon } from '../components/icons';
+import { openMenu } from '../components/ContextMenu';
+import { AUDIO_ACCEPT, useLibrary, type UserSample } from '../library';
 import { engine, kit, useSession } from '../state';
 
 /**
@@ -21,8 +23,11 @@ interface Item {
   onClick: () => void;
   onDoubleClick?: () => void;
   action?: { label: string; run: () => void };
+  /** A sound id that can be dragged onto a pad or a channel rack row. */
+  drag?: string;
+  menu?: (e: React.MouseEvent) => void;
 }
-interface Group { key: string; label: string; children?: Group[]; items?: Item[] }
+interface Group { key: string; label: string; children?: Group[]; items?: Item[]; tools?: React.ReactNode; empty?: string }
 
 const OPEN_KEY = 'veyra.browser.open.v1';
 function loadOpen(): Set<string> {
@@ -30,15 +35,32 @@ function loadOpen(): Set<string> {
     const raw = localStorage.getItem(OPEN_KEY);
     if (raw) return new Set(JSON.parse(raw) as string[]);
   } catch { /* ignore */ }
-  return new Set(['kits', 'kits/veyra-starter', 'synths', 'synths/veyra-starter-synths', 'beats', 'beats/veyra-starter-beats']);
+  return new Set(['mine', 'kits', 'kits/veyra-starter', 'synths', 'synths/veyra-starter-synths', 'beats', 'beats/veyra-starter-beats']);
 }
 
 const CATEGORY_ORDER: PresetCategory[] = ['Bass', 'Lead', 'Pad', 'Pluck', 'Keys'];
 
-function buildTree(): Group[] {
-  const sounds = kit ? [...kit.sounds.values()].sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id)) : [];
+function buildTree(library: UserSample[]): Group[] {
+  const sounds = kit ? [...kit.sounds.values()].filter((s) => !s.id.startsWith('user:')).sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id)) : [];
   const kitName = kit?.manifest.name ?? 'Veyra Starter Kit';
   return [
+    {
+      key: 'mine', label: 'My samples',
+      empty: 'Import your own WAV, MP3, OGG or FLAC files, or drop them here. Then drag one onto a pad or a channel rack row.',
+      tools: (
+        <button className="btn small" data-testid="import-samples" onClick={() => { void pickAudioFiles(AUDIO_ACCEPT, true).then((f) => importSamples(f)); }}>Import samples...</button>
+      ),
+      items: library.map((u) => ({
+        key: `sample/${u.id}`, label: u.name, meta: `${Math.max(1, Math.round(u.bytes / 1024))} KB`,
+        search: `${u.name} my samples user`, title: `Preview ${u.name}. Drag it onto a pad or a channel rack row to use it.`,
+        onClick: () => engine?.previewSound(u.id),
+        drag: u.id,
+        menu: (e: React.MouseEvent) => {
+          e.preventDefault();
+          openMenu(e.clientX, e.clientY, [{ label: 'Remove from library', action: () => { void deleteSample(u.id); } }], u.name);
+        },
+      })),
+    },
     {
       key: 'kits', label: 'Drum kits',
       children: [{
@@ -47,8 +69,9 @@ function buildTree(): Group[] {
           const pad = STARTER_PAD_ORDER.indexOf(s.id);
           return {
             key: `sound/${s.id}`, label: s.name, meta: pad >= 0 ? `Pad ${pad + 1}` : undefined,
-            search: `${s.name} ${kitName} drum`, title: `Preview ${s.name}`,
+            search: `${s.name} ${kitName} drum`, title: `Preview ${s.name}. Drag it onto a pad to swap sounds.`,
             onClick: () => engine?.previewSound(s.id),
+            drag: s.id,
           };
         }),
       }],
@@ -91,6 +114,7 @@ function filterTree(groups: Group[], q: string): Group[] {
     const items = g.items?.filter(match);
     const children = g.children?.map(walk).filter((c): c is Group => !!c);
     if (!(items?.length) && !(children?.length)) return null;
+    if (g.key === 'mine' && !items?.length) return null;
     return { ...g, items, children };
   };
   return groups.map(walk).filter((g): g is Group => !!g);
@@ -102,9 +126,11 @@ function countItems(g: Group): number {
 
 export function SoundBrowser() {
   useSession(); // re-render once the kit has loaded
+  const library = useLibrary();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(loadOpen);
-  const tree = useMemo(() => filterTree(buildTree(), query.trim()), [query, kit]);
+  const [dropping, setDropping] = useState(false);
+  const tree = useMemo(() => filterTree(buildTree(library), query.trim()), [query, kit, library]);
   const searching = query.trim().length > 0;
 
   const toggle = (key: string) => {
@@ -132,11 +158,16 @@ export function SoundBrowser() {
         </button>
         {isOpen && (
           <div>
+            {g.tools && !searching && <div className="lib-tools">{g.tools}</div>}
+            {g.empty && !g.items?.length && !searching && <div className="hint" style={{ paddingLeft: 22 }}>{g.empty}</div>}
             {g.children?.map((c) => renderGroup(c, depth + 1))}
             {g.items?.map((it) => (
               <div key={it.key} className="item" style={{ paddingLeft: 22 + depth * 12 }} title={it.title}
                 role="button" tabIndex={0}
                 onClick={it.onClick} onDoubleClick={it.onDoubleClick}
+                onContextMenu={it.menu}
+                draggable={!!it.drag}
+                onDragStart={it.drag ? (e) => { e.dataTransfer.setData(SOUND_MIME, it.drag!); e.dataTransfer.effectAllowed = 'copy'; } : undefined}
                 onKeyDown={(e) => { if (e.key === 'Enter') it.onClick(); }}
                 data-testid={it.key}
               >
@@ -154,7 +185,18 @@ export function SoundBrowser() {
   };
 
   return (
-    <aside className="browser" aria-label="Browser">
+    <aside
+      className={`browser${dropping ? ' drop' : ''}`}
+      aria-label="Browser"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false); }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDropping(false);
+        void importSamples([...e.dataTransfer.files]);
+      }}
+    >
       <div className="panel-title">Browser</div>
       <div className="search">
         <Icon.search />
