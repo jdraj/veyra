@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from 'ele
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { autoUpdater } from 'electron-updater';
 
 /**
  * Veyra's desktop shell. It opens the window, serves the app from disk over a
@@ -101,6 +102,7 @@ app.whenReady().then(() => {
     dirty = value;
   });
 
+  setupUpdates();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -110,3 +112,59 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
+/**
+ * Updates: Veyra looks for a newer release on GitHub. Nothing is downloaded or
+ * installed until you click; once downloaded, the update installs when you
+ * restart (or the next time you quit Veyra).
+ */
+type UpdateStatus =
+  | { state: 'unsupported' }
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'none' }
+  | { state: 'available'; version: string }
+  | { state: 'downloading'; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string };
+
+let updateStatus: UpdateStatus = { state: app.isPackaged ? 'idle' : 'unsupported' };
+
+function sendUpdate(s: UpdateStatus): void {
+  updateStatus = s;
+  win?.webContents.send('update:status', s);
+}
+
+function setupUpdates(): void {
+  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('update:status', () => updateStatus);
+  if (!app.isPackaged) {
+    ipcMain.handle('update:check', () => updateStatus);
+    ipcMain.handle('update:download', () => updateStatus);
+    ipcMain.handle('update:install', () => updateStatus);
+    return;
+  }
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () => sendUpdate({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => sendUpdate({ state: 'available', version: info.version }));
+  autoUpdater.on('update-not-available', () => sendUpdate({ state: 'none' }));
+  autoUpdater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent) }));
+  autoUpdater.on('update-downloaded', (info) => sendUpdate({ state: 'ready', version: info.version }));
+  autoUpdater.on('error', (err) => sendUpdate({ state: 'error', message: err?.message ?? String(err) }));
+
+  ipcMain.handle('update:check', async () => {
+    try { await autoUpdater.checkForUpdates(); } catch { /* reported through the error event */ }
+    return updateStatus;
+  });
+  ipcMain.handle('update:download', async () => {
+    try { await autoUpdater.downloadUpdate(); } catch { /* reported through the error event */ }
+    return updateStatus;
+  });
+  ipcMain.handle('update:install', () => {
+    autoUpdater.quitAndInstall();
+    return updateStatus;
+  });
+  // A quiet check shortly after start; it only tells you, it never installs.
+  setTimeout(() => { autoUpdater.checkForUpdates().catch(() => undefined); }, 8000);
+}

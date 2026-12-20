@@ -1,3 +1,4 @@
+import { Updates } from './Updates';
 import { midi, engine, useHistoryMeta, useMidiVersion, useProject, useSession } from '../state';
 
 export function StatusBar() {
@@ -10,6 +11,7 @@ export function StatusBar() {
   return (
     <footer className="statusbar">
       <span>{project.name}{meta.dirty ? ' (unsaved)' : ''}</span>
+      <Updates />
       <span className="spacer" />
       <span title="MIDI devices">
         <span className={`dot${devices.length ? ' ok' : ''}`} /> {devices.length ? devices.map((d) => d.name).join(', ') : 'No MIDI device'}

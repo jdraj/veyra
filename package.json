@@ -1,7 +1,7 @@
 {
   "name": "veyra",
   "productName": "Veyra",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Veyra - Music Production Studio. Flow of Sound.",
   "private": true,
   "main": "dist-electron/main.js",
@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:e2e": "node tests/e2e/run.mjs",
     "kit": "node scripts/build-starter-kit.mjs",
-    "dist:win": "npm run build && electron-builder --win --publish never"
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "release:win": "npm run build && electron-builder --win --publish always"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -31,15 +32,39 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "build": {
     "appId": "app.veyra.studio",
     "productName": "Veyra",
-    "files": ["dist/**", "dist-electron/**", "package.json"],
-    "directories": { "output": "release" },
-    "win": { "target": ["nsis"], "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Veyra-Setup-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jdraj",
+        "repo": "veyra",
+        "releaseType": "release"
+      }
+    ]
   }
 }

@@ -32,6 +32,8 @@ jobs:
   windows-installer:
     runs-on: windows-latest
     needs: test
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,7 +41,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run dist:win
+      # Every build gets a unique, increasing version (major.minor from
+      # package.json, patch = run number) so installed copies can update.
+      - name: Set version
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$base.${{ github.run_number }}" --no-git-tag-version
+      - name: Build installer
+        if: github.ref != 'refs/heads/main' || github.event_name != 'push'
+        run: npm run dist:win
+      # Pushes to main publish a GitHub Release; installed Veyra apps find it
+      # through "Check for updates".
+      - name: Build and publish release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
         with:
           name: Veyra-Windows-installer

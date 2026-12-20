@@ -114,6 +114,20 @@ export function getTarget(id: string): ControlTarget | undefined {
       },
     };
   }
+  m = /^pattern:([\w-]+)\.swing$/.exec(id);
+  if (m) {
+    const [, patId] = m;
+    const map = linMap(50, 75);
+    return {
+      id, label: 'Swing', defaultNorm: 0,
+      get: (p) => map.from(p.patterns.find((x) => x.id === patId)?.swing ?? 50),
+      set: (p, n) => {
+        const pat = p.patterns.find((x) => x.id === patId);
+        if (pat) pat.swing = Math.round(map.to(n));
+      },
+      format: (p) => `${p.patterns.find((x) => x.id === patId)?.swing ?? 50}%`,
+    };
+  }
   m = /^pad:([\w-]+)\.(\d+)\.gain$/.exec(id);
   if (m) {
     const [, chId, idx] = m;

@@ -97,7 +97,7 @@ await check('tempo can be typed and undone', async () => {
   await input.fill('140');
   await input.press('Enter');
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 140);
-  await page.locator('body').click({ position: { x: 700, y: 300 } });
+  await page.locator('.statusbar').click();
   await page.keyboard.press('Control+z');
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 120);
   await page.waitForFunction(() => document.querySelector('[aria-label="Tempo"]').value === '120', null, { timeout: 1000 });
@@ -113,6 +113,7 @@ await check('the MPK mini is detected with its profile', async () => {
 });
 
 await check('MPK pad 1 plays the kick and lights the pad', async () => {
+  await page.getByRole('tab', { name: 'Instruments' }).click();
   await page.evaluate(() => window.__midiSend([0x99, 36, 127]));
   await page.locator('[data-testid="pad-1"].hit').waitFor({ timeout: 1000 });
   const level = await page.waitForFunction(() => (window.__veyra.engine.meters().channels.drums > 0.05 ? window.__veyra.engine.meters().channels.drums : 0), null, { timeout: 2000 });
@@ -170,6 +171,102 @@ await check('loop region can be drawn on the timeline', async () => {
   const loop = await page.evaluate(() => window.__veyra.history.get().loop);
   assert.ok(loop.enabled && loop.end > loop.start && loop.start % 960 === 0, JSON.stringify(loop));
   await page.screenshot({ path: 'test-results/loop.png' });
+});
+
+await check('pattern steps land on the exact sample, with swing', async () => {
+  const onsets = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const p = v.createDefaultProject();
+    p.patterns[0].rows[3] = p.patterns[0].rows[3].map((_, i) => (i < 4 ? 100 : 0)); // closed hat, steps 1-4
+    p.patterns[0].swing = 66;
+    const buf = await v.renderOffline(p, { seconds: 0.9, sampleRate: 48000, kit: v.kit });
+    const d = buf.getChannelData(0);
+    const out = [];
+    let quiet = 1e9;
+    for (let i = 0; i < d.length; i++) {
+      if (Math.abs(d[i]) > 0.01 && quiet > 240) out.push(i);
+      quiet = Math.abs(d[i]) > 0.01 ? 0 : quiet + 1;
+    }
+    return out;
+  });
+  // 120 BPM: an 8th is 12000 samples; 66% swing puts the off-16ths at 66% of it.
+  const expected = [0, Math.round(0.66 * 12000), 12000, 12000 + Math.round(0.66 * 12000)];
+  assert.equal(onsets.length, 4, `found ${onsets.length} hits: ${onsets}`);
+  onsets.forEach((o, i) => assert.ok(o - expected[i] >= 0 && o - expected[i] < 40, `hit ${i} at ${o}, expected ${expected[i]}`));
+});
+
+await check('channel rack: click steps, they play in pattern mode', async () => {
+  await page.getByRole('tab', { name: 'Channel Rack' }).click();
+  await page.getByTestId('step-1-1').click();
+  await page.getByTestId('step-1-9').click();
+  const row = await page.evaluate(() => window.__veyra.history.get().patterns[0].rows[0].slice(0, 10));
+  assert.deepEqual(row, [100, 0, 0, 0, 0, 0, 0, 0, 100, 0]);
+  await page.keyboard.press('Space');
+  const hit = await page.waitForFunction(() => window.__veyra.engine.meters().channels.drums > 0.05, null, { timeout: 3000 });
+  assert.ok(await hit.jsonValue());
+  await page.locator('.step.now').first().waitFor({ timeout: 2000 });
+  await page.screenshot({ path: 'test-results/rack.png' });
+  await page.keyboard.press('Space');
+});
+
+await check('record: pad hits while playing land in the pattern', async () => {
+  await page.getByRole('button', { name: 'Record' }).click();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__midiSend([0x99, 37, 100])); // pad 2: snare
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Record' }).click();
+  const snare = await page.evaluate(() => window.__veyra.history.get().patterns[0].rows[1]);
+  assert.equal(snare.filter((v) => v > 0).length, 1, `snare row ${snare}`);
+});
+
+await check('browser: search finds a beat set and adds it as a pattern', async () => {
+  await page.getByLabel('Search the browser').fill('trap');
+  assert.equal(await page.locator('[data-testid^="beat/"]').count(), 1);
+  assert.equal(await page.locator('[data-testid^="preset/"]').count(), 0);
+  await page.screenshot({ path: 'test-results/search.png' });
+  await page.getByTestId('beat/trap').click();
+  const pat = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId); });
+  assert.equal(pat.name, 'Trap Bounce');
+  assert.equal(pat.steps, 32);
+  assert.ok(pat.rows[0].some((v) => v > 0));
+  await page.getByLabel('Search the browser').fill('');
+});
+
+await check('browser: groups collapse and expand', async () => {
+  const head = page.getByRole('button', { name: /^Synth presets/ });
+  const before = await page.locator('[data-testid^="preset/"]').count();
+  await head.click();
+  assert.equal(await page.locator('[data-testid^="preset/"]').count(), before > 0 ? 0 : before);
+  await head.click();
+  assert.ok(await page.locator('[data-testid^="preset/"]').count() > 0 || before === 0);
+});
+
+await check('browser: loading a synth preset sets the synth', async () => {
+  await page.getByRole('button', { name: /^Bass/ }).click();
+  await page.getByTestId('preset/sub-bass').hover();
+  await page.getByTestId('preset/sub-bass/load').click();
+  const synth = await page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.kind === 'synth'));
+  assert.equal(synth.presetName, 'Sub Bass');
+  assert.equal(synth.synth.wave, 'sine');
+});
+
+await check('song mode: place pattern clips on the timeline and play them', async () => {
+  const tl = page.getByTestId('timeline');
+  const box = await tl.boundingBox();
+  await page.mouse.click(box.x + 20, box.y + 36 + 20);
+  await page.mouse.click(box.x + 280, box.y + 36 + 60);
+  const clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 2);
+  assert.equal(clips[1].lane, 1);
+  await page.getByRole('button', { name: 'Song' }).click();
+  await page.keyboard.press('Space');
+  const hit = await page.waitForFunction(() => window.__veyra.engine.meters().channels.drums > 0.05, null, { timeout: 3000 });
+  assert.ok(await hit.jsonValue());
+  await page.screenshot({ path: 'test-results/song.png' });
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Pattern' }).click();
 });
 
 await check('no errors in the console', async () => {

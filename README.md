@@ -5,21 +5,24 @@
 Veyra is a desktop music production app (a DAW) for beatmakers and producers,
 built with web audio technology and packaged for Windows with Electron.
 
-Current stage: **Phase 1, core foundation.** See [docs/STATUS.md](docs/STATUS.md)
+Current stage: **Phase 2, beats and packs.** See [docs/STATUS.md](docs/STATUS.md)
 for what works today, what's next and known issues, and
 [docs/DECISIONS.md](docs/DECISIONS.md) for the architecture choices and why.
 
-## Install on Windows (easiest)
+## Install on Windows
 
-Every push builds a Windows installer automatically.
-
-1. Open the repository's **Actions** tab on GitHub and pick the latest green
-   "Build and test" run.
-2. Download **Veyra-Windows-installer** at the bottom of the run, unzip it and
-   run `Veyra Setup x.y.z.exe`.
-3. Windows SmartScreen will warn that the app is from an unknown publisher,
-   because the installer isn't code-signed yet. Choose **More info**, then
+1. Open the [latest release](https://github.com/jdraj/veyra/releases/latest)
+   and download `Veyra-Setup-x.y.z.exe`.
+2. Windows SmartScreen will warn that the app is from an unknown publisher,
+   because the installer isn't code-signed. Choose **More info**, then
    **Run anyway**.
+
+## Updating
+
+Every change merged into `main` publishes a new release. In Veyra, the status
+bar at the bottom shows your version. It checks for updates when it starts;
+click **Download**, then **Restart to update** when you're ready. Nothing
+installs without your click. You can also click **Check for updates** any time.
 
 ## Run from source
 
@@ -61,6 +64,7 @@ monitor of incoming messages.
 | Key | Action |
 | --- | --- |
 | Space | Play / pause |
+| R | Record on/off (pad hits go into the current pattern) |
 | L | Loop on/off |
 | M | Metronome on/off |
 | Ctrl+Z, Ctrl+Y | Undo, redo |

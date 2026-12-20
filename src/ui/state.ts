@@ -54,10 +54,12 @@ export interface Session {
   filePath: string | null;
   audioReady: boolean;
   audioError: string | null;
-  dock: 'instruments' | 'midi';
+  dock: 'rack' | 'instruments' | 'midi';
+  recording: boolean;
+  playMode: 'pattern' | 'song';
 }
 
-let session: Session = { metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null, dock: 'instruments' };
+export let session: Session = { metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null, dock: 'rack', recording: false, playMode: 'pattern' };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
   session = { ...session, ...patch };
@@ -137,6 +139,15 @@ export function useTransportPlaying(): boolean {
 
 // ---------- MIDI ----------
 
+/** Lets the recorder hear pad hits without this module depending on it. */
+export const padHitListeners = new Set<(pad: number, velocity: number) => void>();
+
+/** Play a pad live (MIDI or on-screen) and let the recorder know. */
+export function hitPad(pad: number, velocity: number): void {
+  engine?.triggerPad(pad, velocity);
+  padHitListeners.forEach((fn) => fn(pad, velocity));
+}
+
 const sustained = new Set<number>();
 let sustainOn = false;
 
@@ -144,7 +155,7 @@ function playAction(a: MidiAction): void {
   if (!engine) return;
   switch (a.kind) {
     case 'pad':
-      if (a.on) engine.triggerPad(a.pad, a.velocity);
+      if (a.on) hitPad(a.pad, a.velocity);
       break;
     case 'note':
       if (a.on) {
@@ -231,6 +242,7 @@ export async function openProject(): Promise<void> {
     const { project, warnings } = parseProject(picked.text);
     engine?.stop();
     engine?.panic();
+    setSession({ recording: false });
     history.reset(project);
     engine?.setPosition(0);
     setSession({ filePath: picked.path });

@@ -12,6 +12,9 @@ export const Icon = {
   open: () => <svg {...P}><path d="M2 4h4l1.5 1.5H14V13H2zM2 7h12" /></svg>,
   save: () => <svg {...P}><path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg>,
   midi: () => <svg {...P}><circle cx="8" cy="8" r="6" /><circle cx="5" cy="8" r=".6" fill="currentColor" /><circle cx="11" cy="8" r=".6" fill="currentColor" /><circle cx="8" cy="5" r=".6" fill="currentColor" /><circle cx="6" cy="6" r=".6" fill="currentColor" /><circle cx="10" cy="6" r=".6" fill="currentColor" /></svg>,
+  record: () => <svg {...P}><circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none" /></svg>,
+  search: () => <svg {...P}><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>,
+  chevron: () => <svg {...P} width={12} height={12}><path d="m6 4 4 4-4 4" /></svg>,
   speaker: () => <svg {...P}><path d="M3 6h2.5L9 3v10L5.5 10H3zM11.5 5.5a3.5 3.5 0 0 1 0 5" /></svg>,
 };
 

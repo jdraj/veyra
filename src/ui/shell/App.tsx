@@ -5,6 +5,8 @@ import { ContextMenuHost } from '../components/ContextMenu';
 import { Logo } from '../components/icons';
 import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
+import { ChannelRack } from '../sequencer/ChannelRack';
+import { setRecording } from '../actions';
 import { bridge } from '../platform';
 import { engine, history, midi, newProject, openProject, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
 import { Toolbar } from '../transport/Toolbar';
@@ -36,11 +38,12 @@ export function App() {
       else if (mod && k === 'n') { e.preventDefault(); newProject(); }
       else if (!mod && k === 'l') update('Toggle loop', (p) => { p.loop.enabled = !p.loop.enabled; });
       else if (!mod && k === 'm') setSession({ metronome: !session.metronome });
+      else if (!mod && k === 'r') setRecording(!session.recording);
       else if (e.key === 'Escape') { midi.cancelLearn(); engine?.panic(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session.metronome]);
+  }, [session.metronome, session.recording]);
 
   return (
     <div className="app" style={{ ['--dock-h' as string]: `${dockH}px` }}>
@@ -56,10 +59,11 @@ export function App() {
       />
       <section className="dock">
         <div className="dock-tabs" role="tablist">
+          <button role="tab" aria-selected={session.dock === 'rack'} className={`dock-tab${session.dock === 'rack' ? ' active' : ''}`} onClick={() => setSession({ dock: 'rack' })}>Channel Rack</button>
           <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
           <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
         </div>
-        <div className="dock-body">{session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
+        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
       </section>
       <StatusBar />
 

@@ -4,7 +4,25 @@ export interface VeyraBridge {
   saveProject(json: string, path: string | null, saveAs: boolean, suggestedName: string): Promise<{ path: string } | null>;
   openProject(): Promise<{ path: string; json: string } | null>;
   setDirty(dirty: boolean): void;
+  version(): Promise<string>;
+  updates: {
+    status(): Promise<UpdateStatus>;
+    check(): Promise<UpdateStatus>;
+    download(): Promise<UpdateStatus>;
+    install(): Promise<UpdateStatus>;
+    onStatus(fn: (s: UpdateStatus) => void): () => void;
+  };
 }
+
+export type UpdateStatus =
+  | { state: 'unsupported' }
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'none' }
+  | { state: 'available'; version: string }
+  | { state: 'downloading'; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string };
 
 declare global {
   interface Window { veyra?: VeyraBridge }
