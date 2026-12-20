@@ -63,7 +63,7 @@
         "provider": "github",
         "owner": "jdraj",
         "repo": "veyra",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   }
