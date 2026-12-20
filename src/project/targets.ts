@@ -1,0 +1,140 @@
+import { clampTempo } from '../engine/transport/timing';
+import { findChannel, type Project, type SynthChannel, type SynthParams } from './model';
+
+/**
+ * Every continuous control in Veyra (on-screen knob or hardware knob) points
+ * at a target. A target reads and writes one project value through a 0..1
+ * "normalised" range, which is what MIDI Learn and knobs work with.
+ */
+export interface ControlTarget {
+  id: string;
+  label: string;
+  get(p: Project): number; // 0..1
+  set(p: Project, norm: number): void; // mutates a draft
+  format(p: Project): string;
+  defaultNorm?: number;
+}
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const expMap = (min: number, max: number) => ({
+  to: (n: number) => min * Math.pow(max / min, clamp01(n)),
+  from: (v: number) => clamp01(Math.log(v / min) / Math.log(max / min)),
+});
+const linMap = (min: number, max: number) => ({
+  to: (n: number) => min + (max - min) * clamp01(n),
+  from: (v: number) => clamp01((v - min) / (max - min)),
+});
+
+const fmtDb = (pos: number) => {
+  if (pos <= 0) return '-inf dB';
+  const db = 40 * Math.log10(pos / 0.8);
+  return `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
+};
+const fmtPan = (v: number) => (Math.abs(v) < 0.005 ? 'C' : v < 0 ? `${Math.round(-v * 100)}L` : `${Math.round(v * 100)}R`);
+const fmtSec = (s: number) => (s < 1 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(2)} s`);
+const fmtHz = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.round(hz)} Hz`);
+
+type SynthKey = Exclude<keyof SynthParams, 'wave'>;
+const SYNTH_PARAMS: Record<SynthKey, { label: string; map: { to(n: number): number; from(v: number): number }; fmt(v: number): string }> = {
+  cutoff: { label: 'Cutoff', map: expMap(40, 18000), fmt: fmtHz },
+  resonance: { label: 'Resonance', map: expMap(0.3, 20), fmt: (v) => v.toFixed(1) },
+  envAmount: { label: 'Env amount', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
+  attack: { label: 'Attack', map: expMap(0.001, 2), fmt: fmtSec },
+  decay: { label: 'Decay', map: expMap(0.01, 3), fmt: fmtSec },
+  sustain: { label: 'Sustain', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
+  release: { label: 'Release', map: expMap(0.01, 4), fmt: fmtSec },
+  detune: { label: 'Detune', map: linMap(0, 50), fmt: (v) => `${v.toFixed(0)} ct` },
+};
+
+function synthOf(p: Project, id: string): SynthChannel | undefined {
+  const c = findChannel(p, id);
+  return c && c.kind === 'synth' ? c : undefined;
+}
+
+export function getTarget(id: string): ControlTarget | undefined {
+  if (id === 'master.volume') {
+    return {
+      id, label: 'Master volume', defaultNorm: 0.8,
+      get: (p) => p.master.volume,
+      set: (p, n) => { p.master.volume = clamp01(n); },
+      format: (p) => fmtDb(p.master.volume),
+    };
+  }
+  if (id === 'transport.tempo') {
+    const m = linMap(40, 240);
+    return {
+      id, label: 'Tempo', defaultNorm: m.from(120),
+      get: (p) => m.from(p.tempo),
+      set: (p, n) => { p.tempo = clampTempo(Math.round(m.to(n))); },
+      format: (p) => `${p.tempo} BPM`,
+    };
+  }
+  let m = /^channel:([\w-]+)\.(volume|pan)$/.exec(id);
+  if (m) {
+    const [, chId, prop] = m;
+    return {
+      id,
+      label: `${chId[0].toUpperCase()}${chId.slice(1)} ${prop}`,
+      defaultNorm: prop === 'volume' ? 0.8 : 0.5,
+      get: (p) => {
+        const c = findChannel(p, chId);
+        if (!c) return 0;
+        return prop === 'volume' ? c.volume : (c.pan + 1) / 2;
+      },
+      set: (p, n) => {
+        const c = findChannel(p, chId);
+        if (!c) return;
+        if (prop === 'volume') c.volume = clamp01(n);
+        else c.pan = Math.round((clamp01(n) * 2 - 1) * 100) / 100;
+      },
+      format: (p) => {
+        const c = findChannel(p, chId);
+        if (!c) return '';
+        return prop === 'volume' ? fmtDb(c.volume) : fmtPan(c.pan);
+      },
+    };
+  }
+  m = /^synth:([\w-]+)\.(\w+)$/.exec(id);
+  if (m && m[2] in SYNTH_PARAMS) {
+    const [, chId, key] = m;
+    const def = SYNTH_PARAMS[key as SynthKey];
+    return {
+      id, label: `Synth ${def.label.toLowerCase()}`,
+      get: (p) => {
+        const s = synthOf(p, chId);
+        return s ? def.map.from(s.synth[key as SynthKey]) : 0;
+      },
+      set: (p, n) => {
+        const s = synthOf(p, chId);
+        if (s) s.synth[key as SynthKey] = def.map.to(n);
+      },
+      format: (p) => {
+        const s = synthOf(p, chId);
+        return s ? def.fmt(s.synth[key as SynthKey]) : '';
+      },
+    };
+  }
+  m = /^pad:([\w-]+)\.(\d+)\.gain$/.exec(id);
+  if (m) {
+    const [, chId, idx] = m;
+    const i = Number(idx);
+    return {
+      id, label: `Pad ${i + 1} level`, defaultNorm: 0.9,
+      get: (p) => {
+        const c = findChannel(p, chId);
+        return c && c.kind === 'drums' ? c.pads[i]?.gain ?? 0 : 0;
+      },
+      set: (p, n) => {
+        const c = findChannel(p, chId);
+        if (c && c.kind === 'drums' && c.pads[i]) c.pads[i].gain = clamp01(n);
+      },
+      format: (p) => {
+        const c = findChannel(p, chId);
+        return c && c.kind === 'drums' && c.pads[i] ? `${Math.round(c.pads[i].gain * 100)}%` : '';
+      },
+    };
+  }
+  return undefined;
+}
+
+export const SYNTH_PARAM_KEYS = Object.keys(SYNTH_PARAMS) as SynthKey[];

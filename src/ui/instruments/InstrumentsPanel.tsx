@@ -1,0 +1,177 @@
+import { useCallback, useRef, useState } from 'react';
+import type { EngineEvent } from '../../engine/engine';
+import { noteName } from '../../midi/messages';
+import type { Channel, DrumChannel, OscWave, SynthChannel } from '../../project/model';
+import { Knob } from '../components/Knob';
+import { Meter } from '../components/Meter';
+import { engine, kit, update, useEngineEvent, useProject } from '../state';
+
+export function InstrumentsPanel() {
+  const project = useProject();
+  const drums = project.channels.find((c): c is DrumChannel => c.kind === 'drums');
+  const synth = project.channels.find((c): c is SynthChannel => c.kind === 'synth');
+  return (
+    <div className="instruments">
+      {drums && <DrumCard ch={drums} />}
+      {synth && <SynthCard ch={synth} />}
+    </div>
+  );
+}
+
+function ChannelControls({ ch }: { ch: Channel }) {
+  const toggle = (key: 'mute' | 'solo') =>
+    update(`${ch.name} ${key}`, (p) => {
+      const c = p.channels.find((x) => x.id === ch.id);
+      if (c) c[key] = !c[key];
+    });
+  return (
+    <div className="row channel-controls">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <Knob target={`channel:${ch.id}.volume`} label="Volume" />
+        <Knob target={`channel:${ch.id}.pan`} label="Pan" />
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <button className={`btn small${ch.mute ? ' on' : ''}`} aria-pressed={ch.mute} title="Mute" onClick={() => toggle('mute')}>M</button>
+        <button className={`btn small${ch.solo ? ' on' : ''}`} aria-pressed={ch.solo} title="Solo" onClick={() => toggle('solo')}>S</button>
+      </div>
+      <Meter read={() => engine?.meters().channels[ch.id] ?? 0} width={6} height={124} />
+    </div>
+  );
+}
+
+// MPK mini layout: pads 5-8 on top, 1-4 below.
+const BANK_LAYOUT = [4, 5, 6, 7, 0, 1, 2, 3];
+
+function DrumCard({ ch }: { ch: DrumChannel }) {
+  const [hits, setHits] = useState<Record<number, number>>({});
+  const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const onEvent = useCallback((e: EngineEvent) => {
+    if (e.type !== 'pad') return;
+    setHits((h) => ({ ...h, [e.pad]: (h[e.pad] ?? 0) + 1 }));
+    clearTimeout(timers.current[e.pad]);
+    timers.current[e.pad] = setTimeout(() => setHits((h) => { const n = { ...h }; delete n[e.pad]; return n; }), 120);
+  }, []);
+  useEngineEvent(onEvent);
+
+  const pad = (i: number) => {
+    const sound = kit?.sounds.get(ch.pads[i].soundId);
+    return (
+      <button
+        key={i}
+        className={`pad${hits[i] ? ' hit' : ''}`}
+        data-testid={`pad-${i + 1}`}
+        onPointerDown={(e) => {
+          // Lower on the pad = softer, like a real pad.
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const vel = 0.45 + 0.55 * (1 - (e.clientY - r.top) / r.height);
+          engine?.triggerPad(i, vel);
+        }}
+        title={`Pad ${i + 1}: ${sound?.name ?? 'empty'}. Click to play (higher = louder).`}
+      >
+        <span className="num">{i + 1}</span>
+        <span>{sound?.name ?? 'Empty'}</span>
+      </button>
+    );
+  };
+
+  return (
+    <section className="card" aria-label="Drums">
+      <div className="card-head">
+        <span className="name">{ch.name}</span>
+        <span className="sub">{kit?.manifest.name ?? 'Loading kit'}</span>
+      </div>
+      <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+        <div>
+          <div className="bank-label">Bank A</div>
+          <div className="pads">{BANK_LAYOUT.map((i) => pad(i))}</div>
+        </div>
+        <div>
+          <div className="bank-label">Bank B</div>
+          <div className="pads">{BANK_LAYOUT.map((i) => pad(i + 8))}</div>
+        </div>
+        <ChannelControls ch={ch} />
+      </div>
+    </section>
+  );
+}
+
+const WAVES: { id: OscWave; label: string }[] = [
+  { id: 'sawtooth', label: 'Saw' }, { id: 'square', label: 'Square' }, { id: 'triangle', label: 'Tri' }, { id: 'sine', label: 'Sine' },
+];
+
+function SynthCard({ ch }: { ch: SynthChannel }) {
+  const [octave, setOctave] = useState(4);
+  const [active, setActive] = useState<number[]>([]);
+  const onEvent = useCallback((e: EngineEvent) => { if (e.type === 'notes') setActive(e.notes); }, []);
+  useEngineEvent(onEvent);
+  const id = ch.id;
+  return (
+    <section className="card" aria-label="Synth">
+      <div className="card-head">
+        <span className="name">{ch.name}</span>
+        <span className="sub">Two oscillators, low-pass filter</span>
+        <div className="tools">
+          <div className="seg" role="group" aria-label="Waveform">
+            {WAVES.map((w) => (
+              <button
+                key={w.id}
+                className={ch.synth.wave === w.id ? 'on' : ''}
+                aria-pressed={ch.synth.wave === w.id}
+                onClick={() => update('Change synth waveform', (p) => {
+                  const c = p.channels.find((x) => x.id === id);
+                  if (c?.kind === 'synth') c.synth.wave = w.id;
+                })}
+              >{w.label}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="row" style={{ gap: 2 }}>
+            <Knob target={`synth:${id}.cutoff`} label="Cutoff" />
+            <Knob target={`synth:${id}.resonance`} label="Reso" />
+            <Knob target={`synth:${id}.envAmount`} label="Env amt" />
+            <Knob target={`synth:${id}.detune`} label="Detune" />
+            <Knob target={`synth:${id}.attack`} label="Attack" />
+            <Knob target={`synth:${id}.decay`} label="Decay" />
+            <Knob target={`synth:${id}.sustain`} label="Sustain" />
+            <Knob target={`synth:${id}.release`} label="Release" />
+          </div>
+          <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+            <button className="btn small" onClick={() => setOctave((o) => Math.max(1, o - 1))} aria-label="Octave down">-</button>
+            <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 52, textAlign: 'center' }}>{noteName(octave * 12 + 12)}</span>
+            <button className="btn small" onClick={() => setOctave((o) => Math.min(7, o + 1))} aria-label="Octave up">+</button>
+            <Keyboard first={octave * 12 + 12} octaves={2} active={active} />
+          </div>
+        </div>
+        <ChannelControls ch={ch} />
+      </div>
+    </section>
+  );
+}
+
+const BLACK = new Set([1, 3, 6, 8, 10]);
+
+function Keyboard({ first, octaves, active }: { first: number; octaves: number; active: number[] }) {
+  const down = useRef<number | null>(null);
+  const notes = Array.from({ length: octaves * 12 + 1 }, (_, i) => first + i);
+  const whites = notes.filter((n) => !BLACK.has(n % 12));
+  const press = (n: number) => { down.current = n; engine?.noteOn(n, 0.8); };
+  const release = () => { if (down.current !== null) engine?.noteOff(down.current); down.current = null; };
+  const handlers = (n: number) => ({
+    onPointerDown: (e: React.PointerEvent) => { (e.target as Element).releasePointerCapture?.(e.pointerId); press(n); },
+    onPointerEnter: (e: React.PointerEvent) => { if (e.buttons === 1 && down.current !== n) { release(); press(n); } },
+    onPointerUp: release,
+    onPointerLeave: (e: React.PointerEvent) => { if (e.buttons === 1) release(); },
+  });
+  return (
+    <div className="keys" aria-label="On-screen keyboard">
+      {whites.map((n) => <div key={n} className={`key-white${active.includes(n) ? ' on' : ''}`} title={noteName(n)} {...handlers(n)} />)}
+      {notes.filter((n) => BLACK.has(n % 12)).map((n) => {
+        const whiteIndex = whites.filter((w) => w < n).length;
+        return <div key={n} className={`key-black${active.includes(n) ? ' on' : ''}`} style={{ left: whiteIndex * 19 - 6 }} title={noteName(n)} {...handlers(n)} />;
+      })}
+    </div>
+  );
+}

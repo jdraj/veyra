@@ -1,0 +1,25 @@
+/* Veyra design tokens. Minimal by intent: greys do the work, purple marks
+   what is active or selected, coral is reserved for record and clipping. */
+:root {
+  --bg-0: #0f0f13;      /* app background */
+  --bg-1: #14141a;      /* panels */
+  --bg-2: #1b1b24;      /* raised surfaces, headers */
+  --bg-3: #24242f;      /* controls */
+  --bg-4: #2e2e3b;      /* hover */
+  --line: #262631;      /* dividers */
+  --line-2: #34343f;    /* control borders */
+
+  --text: #f4f4f7;
+  --text-2: #a3a3b2;
+  --text-3: #6c6c7c;
+
+  --accent: #8b5cf6;
+  --accent-2: #a78bfa;
+  --accent-dim: rgba(139, 92, 246, 0.16);
+  --coral: #ff9a3d;
+
+  --radius: 6px;
+  --radius-sm: 4px;
+  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}

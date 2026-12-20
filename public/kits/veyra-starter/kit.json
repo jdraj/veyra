@@ -1,0 +1,88 @@
+{
+  "id": "veyra-starter",
+  "name": "Veyra Starter Kit",
+  "version": 1,
+  "license": "Synthesised by Veyra, free to use",
+  "sounds": [
+    {
+      "id": "kick",
+      "name": "Kick",
+      "file": "kick.wav"
+    },
+    {
+      "id": "snare",
+      "name": "Snare",
+      "file": "snare.wav"
+    },
+    {
+      "id": "clap",
+      "name": "Clap",
+      "file": "clap.wav"
+    },
+    {
+      "id": "hat-closed",
+      "name": "Closed Hat",
+      "file": "hat-closed.wav"
+    },
+    {
+      "id": "808",
+      "name": "808",
+      "file": "808.wav"
+    },
+    {
+      "id": "rim",
+      "name": "Rim",
+      "file": "rim.wav"
+    },
+    {
+      "id": "hat-open",
+      "name": "Open Hat",
+      "file": "hat-open.wav"
+    },
+    {
+      "id": "crash",
+      "name": "Crash",
+      "file": "crash.wav"
+    },
+    {
+      "id": "tom-low",
+      "name": "Low Tom",
+      "file": "tom-low.wav"
+    },
+    {
+      "id": "tom-mid",
+      "name": "Mid Tom",
+      "file": "tom-mid.wav"
+    },
+    {
+      "id": "tom-high",
+      "name": "High Tom",
+      "file": "tom-high.wav"
+    },
+    {
+      "id": "shaker",
+      "name": "Shaker",
+      "file": "shaker.wav"
+    },
+    {
+      "id": "cowbell",
+      "name": "Cowbell",
+      "file": "cowbell.wav"
+    },
+    {
+      "id": "snap",
+      "name": "Snap",
+      "file": "snap.wav"
+    },
+    {
+      "id": "conga",
+      "name": "Conga",
+      "file": "conga.wav"
+    },
+    {
+      "id": "zap",
+      "name": "Zap FX",
+      "file": "zap.wav"
+    }
+  ]
+}

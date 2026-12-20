@@ -1,0 +1,72 @@
+# Architecture decisions
+
+Short records of the important technical choices, in plain language.
+
+## 1. Web audio technology in an Electron desktop app (2026-12-20)
+
+Veyra is built with React and TypeScript, plays sound with the Web Audio API,
+reads controllers with Web MIDI, and ships as a Windows app with Electron.
+
+- Why: fastest path to a working, testable DAW; Chromium's audio and MIDI
+  support is mature; one codebase can also run in a browser.
+- Cost: no VST plugins and no direct ASIO in this setup. Both would need a
+  native add-on. Revisit in phase 5/6 with real numbers.
+
+## 2. The engine is separate from the UI
+
+`src/engine` has no React in it. The UI calls the engine's public methods and
+receives events (playhead, meters, pad hits). The project model
+(`src/project`) is plain data shared by both.
+
+- Why: playback must not depend on how busy the screen is, and the engine
+  can be tested on its own or replaced by a native engine later.
+
+## 3. Our own scheduler instead of Tone.js
+
+A lookahead scheduler (`src/engine/scheduler`) places every event at an exact
+audio-clock time about 120 ms ahead. A Web Worker supplies the steady tick
+that drives it, so the page being busy or in the background doesn't stall it.
+The scheduling work itself runs on the main thread when that tick arrives; the
+120 ms window absorbs normal UI pauses. If heavy screens later cause late
+notes, the next step is moving sequencing into an AudioWorklet.
+
+Event times are always computed from the start of the current segment (since
+the last tempo change or loop wrap), never by summing small steps, so no
+rounding drift builds up.
+
+- Why not Tone.js: it would own timing, mixing and effects, which are the
+  core of a DAW. We keep that code ours and dependency-free.
+
+## 4. Same engine for live play and offline rendering
+
+The engine accepts any `BaseAudioContext`. Live playback uses an
+`AudioContext`; tests and (from phase 4) WAV export use an
+`OfflineAudioContext` with the same code, so the export sounds exactly like
+playback.
+
+## 5. Undo by snapshots
+
+Every change to the project goes through `History.apply`, which stores the
+project before and after. Changes with the same merge key within a second
+(dragging a knob, turning K1) collapse into one undo step. Projects are small,
+so snapshots are simple and safe. If projects grow large (long audio editing
+histories), switch to storing patches.
+
+## 6. Device profiles for MIDI controllers
+
+Each controller is described by a small profile file (`src/midi/profiles`):
+how to recognise it, which notes are pads, default knob mappings. Anything
+without a profile still works through the generic rules (channel 10 = drums)
+and MIDI Learn. Learned mappings are personal settings stored on this
+computer, so they follow you across projects.
+
+## 7. Project files
+
+`.veyra` files are JSON with a format name and version. Opening a damaged
+file repairs bad values with defaults and lists what was fixed. Files from a
+newer Veyra are refused with a clear message instead of being misread.
+
+## 8. Starter kit synthesised in code
+
+`scripts/build-starter-kit.mjs` generates the 16 starter drum sounds. This
+means the kit has no licensing questions and is fully ours to reuse in packs.
