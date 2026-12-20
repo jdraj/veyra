@@ -16,6 +16,7 @@ interface Voice {
   amp: GainNode;
   startedAt: number;
   releasedAt: number | null;
+  scheduled: boolean; // played by the sequencer, not by a key you are holding
 }
 
 export function noteToHz(note: number): number {
@@ -36,6 +37,26 @@ export class PolySynth {
     const t = Math.max(time, this.ctx.currentTime);
     // Retrigger: release any voice already holding this note.
     for (const v of this.voices) if (v.note === note && v.releasedAt === null) this.release(v, t);
+    this.startVoice(note, velocity, t, false);
+  }
+
+  /**
+   * Play a note from the sequencer with a known start and end. It gets its own
+   * voice, so it never cuts off (or is cut off by) a key you are holding.
+   */
+  playNote(note: number, velocity: number, start: number, end: number): void {
+    const t = Math.max(start, this.ctx.currentTime);
+    const v = this.startVoice(note, velocity, t, true);
+    this.release(v, Math.max(t + 0.005, end));
+  }
+
+  /** Silence every note the sequencer started, including ones not yet sounding. */
+  stopScheduled(): void {
+    const t = this.ctx.currentTime;
+    for (const v of [...this.voices]) if (v.scheduled) this.kill(v, t);
+  }
+
+  private startVoice(note: number, velocity: number, t: number, scheduled: boolean): Voice {
     if (this.voices.length >= MAX_VOICES) this.kill(this.voices[0], t);
 
     const p = this.params;
@@ -70,7 +91,9 @@ export class PolySynth {
     filter.frequency.linearRampToValueAtTime(top, t + attack);
     filter.frequency.setTargetAtTime(base, t + attack, Math.max(0.005, p.decay / 3));
 
-    this.voices.push({ note, oscs, filter, amp, startedAt: t, releasedAt: null });
+    const voice: Voice = { note, oscs, filter, amp, startedAt: t, releasedAt: null, scheduled };
+    this.voices.push(voice);
+    return voice;
   }
 
   noteOff(note: number, time: number): void {
@@ -110,7 +133,7 @@ export class PolySynth {
   }
 
   get activeNotes(): number[] {
-    return this.voices.filter((v) => v.releasedAt === null).map((v) => v.note);
+    return this.voices.filter((v) => v.releasedAt === null && !v.scheduled).map((v) => v.note);
   }
 
   private cutoffBase(): number {

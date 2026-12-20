@@ -6,6 +6,7 @@ import { Logo } from '../components/icons';
 import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
+import { PianoRoll } from '../pianoroll/PianoRoll';
 import { setRecording } from '../actions';
 import { bridge } from '../platform';
 import { engine, history, midi, newProject, openProject, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
@@ -60,10 +61,11 @@ export function App() {
       <section className="dock">
         <div className="dock-tabs" role="tablist">
           <button role="tab" aria-selected={session.dock === 'rack'} className={`dock-tab${session.dock === 'rack' ? ' active' : ''}`} onClick={() => setSession({ dock: 'rack' })}>Channel Rack</button>
+          <button role="tab" aria-selected={session.dock === 'piano'} className={`dock-tab${session.dock === 'piano' ? ' active' : ''}`} onClick={() => setSession({ dock: 'piano' })}>Piano Roll</button>
           <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
           <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
         </div>
-        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
+        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'piano' ? <PianoRoll /> : session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
       </section>
       <StatusBar />
 

@@ -1,6 +1,11 @@
-import { createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Project } from '../project/model';
+import { createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet, type SynthPreset } from '../packs/types';
-import { engine, history, padHitListeners, session, setSession, toast, update } from './state';
+import { quantizeNotes, quantizeRecorded } from '../project/recording';
+import { snapPitchToScale } from '../project/scales';
+import { secondsPerTick } from '../engine/transport/timing';
+import { addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
+import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
+import { openMenu } from './components/ContextMenu';
 
 /** Every edit the channel rack, browser and timeline can make, as undoable actions. */
 
@@ -62,10 +67,73 @@ export function setPatternLength(steps: number): void {
 }
 
 export function clearPattern(): void {
-  update('Clear pattern', (p) => {
+  update('Clear drum steps', (p) => {
     const x = currentPattern(p);
     x.rows = x.rows.map((row) => row.map(() => 0));
   });
+}
+
+// ---------- piano roll ----------
+
+/** Keep a pitch in the song's scale when "snap to scale" is on. */
+export function fitPitch(p: Project, pitch: number): number {
+  const v = p.key.snapToScale ? snapPitchToScale(pitch, p.key.root, p.key.scale) : pitch;
+  return Math.max(0, Math.min(127, v));
+}
+
+export function addNote(note: Omit<Note, 'id'>, mergeKey?: string): string {
+  const id = newId('note');
+  update('Add note', (p) => {
+    const x = currentPattern(p);
+    const len = patternTicks(x);
+    if (note.start < 0 || note.start >= len) return;
+    x.notes.push({ ...note, id, pitch: fitPitch(p, note.pitch), length: Math.max(1, Math.min(note.length, len - note.start)) });
+  }, { mergeKey });
+  return id;
+}
+
+/** Change several notes at once (moving or resizing a selection) as one undo step. */
+export function patchNotes(patches: { id: string; start?: number; pitch?: number; length?: number; velocity?: number }[], label: string, mergeKey?: string): void {
+  update(label, (p) => {
+    const x = currentPattern(p);
+    const len = patternTicks(x);
+    for (const pt of patches) {
+      const n = x.notes.find((y) => y.id === pt.id);
+      if (!n) continue;
+      if (pt.pitch !== undefined) n.pitch = fitPitch(p, pt.pitch);
+      if (pt.start !== undefined) n.start = Math.max(0, Math.min(len - 1, Math.round(pt.start)));
+      if (pt.length !== undefined) n.length = Math.round(pt.length);
+      if (pt.velocity !== undefined) n.velocity = Math.max(1, Math.min(127, Math.round(pt.velocity)));
+      n.length = Math.max(1, Math.min(n.length, len - n.start));
+    }
+  }, { mergeKey });
+}
+
+export function deleteNotes(ids: string[]): void {
+  if (!ids.length) return;
+  update(ids.length > 1 ? 'Delete notes' : 'Delete note', (p) => {
+    const x = currentPattern(p);
+    x.notes = x.notes.filter((n) => !ids.includes(n.id));
+  });
+}
+
+export function clearNotes(): void {
+  update('Clear notes', (p) => { currentPattern(p).notes = []; });
+}
+
+export function quantizePatternNotes(): void {
+  if (session.noteGrid <= 0) {
+    toast('Pick a grid size first; quantize snaps notes to it.');
+    return;
+  }
+  update('Quantize notes', (p) => {
+    const x = currentPattern(p);
+    x.notes = quantizeNotes(x.notes, patternTicks(x), session.noteGrid);
+  });
+}
+
+export function setKey(patch: Partial<Project['key']>): void {
+  update('Change key', (p) => { Object.assign(p.key, patch); });
 }
 
 export function setStep(pad: number, step: number, velocity: number, mergeKey?: string): void {
@@ -121,12 +189,54 @@ export function recordPadHit(pad: number, velocity: number): void {
   setStep(pad, step, Math.max(1, velocity * 127), `record-${recordTake}`);
 }
 
+/** Keys being held while recording: where they went down and when. */
+const held = new Map<number, { start: number; at: number; velocity: number; patternId: string }>();
+
+function recording(): boolean {
+  return session.recording && !!engine?.isPlaying && engine.playMode === 'pattern';
+}
+
+/** While recording, a played key becomes a piano roll note when it is released. */
+export function recordNote(note: number, velocity: number, on: boolean): void {
+  if (on) {
+    if (!recording()) return;
+    const p = history.get();
+    const x = currentPattern(p);
+    held.set(note, { start: engine!.position % patternTicks(x), at: engine!.ctx.currentTime, velocity, patternId: x.id });
+    return;
+  }
+  finishNote(note);
+}
+
+function finishNote(note: number): void {
+  const h = held.get(note);
+  if (!h || !engine) return;
+  held.delete(note);
+  const p = history.get();
+  const x = p.patterns.find((y) => y.id === h.patternId);
+  if (!x) return;
+  const len = patternTicks(x);
+  const heldTicks = (engine.ctx.currentTime - h.at) / secondsPerTick(p.tempo);
+  const q = quantizeRecorded(h.start, heldTicks, len, session.noteGrid);
+  update('Record notes', (d) => {
+    const y = d.patterns.find((z) => z.id === h.patternId);
+    if (!y) return;
+    // Overdub: a new note on the same key and start replaces the old one.
+    y.notes = y.notes.filter((n) => !(n.pitch === note && n.start === q.start));
+    y.notes.push({ id: newId('note'), pitch: note, start: q.start, length: Math.min(q.length, len - q.start), velocity: Math.max(1, Math.round(h.velocity * 127)) });
+  }, { mergeKey: `record-${recordTake}` });
+}
+
+function finishAllNotes(): void {
+  for (const n of [...held.keys()]) finishNote(n);
+}
+
 let recordTake = 0;
 export function setRecording(on: boolean): void {
   if (on) {
     recordTake++;
     if (engine?.playMode !== 'pattern') setPlayMode('pattern');
-  }
+  } else finishAllNotes();
   setSession({ recording: on });
 }
 
@@ -155,3 +265,87 @@ export function deleteClip(id: string): void {
 }
 
 padHitListeners.add(recordPadHit);
+noteListeners.add(recordNote);
+addEngineListener((e) => { if (e.type === 'transport' && !e.playing) finishAllNotes(); });
+
+// ---------- pad sounds and the sample library ----------
+
+/** Drag-and-drop type for a sound from the browser. */
+export const SOUND_MIME = 'application/x-veyra-sound';
+
+export function assignPadSound(pad: number, soundId: string): void {
+  const name = kit?.sounds.get(soundId)?.name ?? soundId;
+  update(`Load ${name} on pad ${pad + 1}`, (p) => {
+    const d = p.channels.find((c): c is DrumChannel => c.kind === 'drums');
+    if (d?.pads[pad]) d.pads[pad].soundId = soundId;
+  });
+}
+
+/** Put the starter kit's sound back on a pad. */
+export function resetPadSound(pad: number): void {
+  assignPadSound(pad, STARTER_PAD_ORDER[pad]);
+}
+
+/** Import audio files into the library; optionally load the first onto a pad. */
+export async function importSamples(files: File[], pad?: number): Promise<void> {
+  if (!engine || !kit || !files.length) return;
+  const { imported, errors } = await importFiles(engine.ctx, kit, files);
+  for (const e of errors) toast(e, 'error');
+  if (!imported.length) return;
+  if (pad !== undefined) assignPadSound(pad, imported[0].id);
+  else toast(imported.length === 1 ? `Added ${imported[0].name} to My samples` : `Added ${imported.length} samples to My samples`);
+  engine.applyProject(history.get());
+}
+
+export async function deleteSample(id: string): Promise<void> {
+  if (!kit) return;
+  const used = history.get().channels.some((c) => c.kind === 'drums' && c.pads.some((pd) => pd.soundId === id));
+  const name = kit.sounds.get(id)?.name ?? 'This sample';
+  if (used && !window.confirm(`${name} is on a pad in this project. Remove it from your library anyway? The pad will go silent.`)) return;
+  await removeSample(kit, id);
+  engine?.applyProject(history.get());
+}
+
+/** Ask for audio files with the system file picker. */
+export function pickAudioFiles(accept: string, multiple: boolean): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.multiple = multiple;
+    input.onchange = () => resolve([...(input.files ?? [])]);
+    input.click();
+  });
+}
+
+/** Shared drop handling for pads and channel rack rows. */
+export function padDropHandlers(pad: number, setOver: (v: boolean) => void) {
+  return {
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes(SOUND_MIME) || e.dataTransfer.types.includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setOver(true);
+      }
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      const id = e.dataTransfer.getData(SOUND_MIME);
+      if (id) assignPadSound(pad, id);
+      else if (e.dataTransfer.files.length) void importSamples([...e.dataTransfer.files], pad);
+    },
+  };
+}
+
+/** Right-click menu for a pad or a channel rack row. */
+export function openPadMenu(e: React.MouseEvent, pad: number): void {
+  e.preventDefault();
+  const d = history.get().channels.find((c): c is DrumChannel => c.kind === 'drums');
+  const current = d?.pads[pad]?.soundId;
+  openMenu(e.clientX, e.clientY, [
+    { label: 'Load sample from file...', action: () => { void pickAudioFiles(AUDIO_ACCEPT, false).then((f) => importSamples(f, pad)); } },
+    ...(current !== STARTER_PAD_ORDER[pad] ? [{ label: 'Reset to starter sound', action: () => resetPadSound(pad) }] : []),
+  ], `Pad ${pad + 1}`);
+}

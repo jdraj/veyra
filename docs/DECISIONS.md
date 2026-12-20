@@ -94,3 +94,54 @@ Every push to `main` builds a Windows installer with a new version number
 GitHub Release. The app uses electron-updater to look for a newer release. It
 never downloads or installs without a click, because a DAW restarting in the
 middle of a session would lose work.
+
+## 12. Piano roll notes live in patterns (phase 3)
+
+Each pattern holds its drum steps and the synth's notes, like FL Studio. One
+pattern clip on the timeline then carries the whole groove (beat and melody),
+and recording over a looping pattern simply adds notes to it. Notes are stored
+in ticks (960 per beat) with a length and velocity, so they don't depend on a
+grid. Notes past the pattern end are cut off rather than spilling into the
+next loop. Project files went to version 3; older projects open with no notes
+and the key set to C minor.
+
+The key and scale only highlight rows (and, if you turn on Snap to scale, move
+new or dragged notes into key). They never change notes you already have.
+
+Sequenced notes get their own synth voices, separate from keys you are holding,
+so playing along with a pattern never cuts off either one.
+
+## 13. Recording keys
+
+A note is written when you let go of the key (or the sustain pedal), so its
+length is known. Its start is where you heard the beat when you pressed it
+(the engine's position already allows for output latency), quantized to the
+piano roll grid. Pick Off for exact timing. Stopping while holding a key still
+records that note. A new note on the same key and step replaces the old one,
+so you can overdub a fix without clearing the loop.
+
+## 14. MIDI clock out
+
+Clock pulses are scheduled by the same lookahead scheduler as the audio, then
+handed to Web MIDI with a timestamp, so they are as steady as the beat itself
+(the tests check each gap is within 2 ms). They are sent early by the output
+latency: the arpeggiator's notes come back into Veyra and pick up that same
+latency, so they land on the beat you hear.
+
+## 15. Your samples are stored in a library, not inside project files
+
+Imported files are copied into Veyra's own storage (IndexedDB) and named by a
+hash of their contents, so importing the same file twice keeps one copy and
+projects keep working if the original file is moved. The alternative, putting
+the audio inside the `.veyra` file, would make every save copy megabytes of
+audio and make projects slow to open. For sharing projects between PCs, a
+"collect samples" export can come later.
+
+## 16. Latency
+
+Web Audio in Chromium on Windows runs through WASAPI shared mode. By default
+Veyra now asks for the smallest buffer (latency hint 0); Chromium then uses the
+Windows 10/11 low-latency engine period when the driver supports it, instead of
+the usual 10 ms. If that crackles on a slower PC, Standard switches back. ASIO
+or WASAPI exclusive mode would go lower but need native code in the app, which
+is a bigger step; it fits best with audio recording in phase 5.

@@ -1,4 +1,5 @@
 import { PPQ, type Snap, type TimeSignature } from '../engine/transport/timing';
+import type { ScaleId } from './scales';
 
 /**
  * The project model: one plain, serialisable description of the whole song.
@@ -7,7 +8,7 @@ import { PPQ, type Snap, type TimeSignature } from '../engine/transport/timing';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -72,6 +73,19 @@ export interface Pattern {
   steps: number;
   swing: number;
   rows: number[][]; // [pad][step]
+  notes: Note[]; // synth notes (piano roll)
+}
+
+/**
+ * A note in a pattern's piano roll, played by the synth. Times are in ticks
+ * from the start of the pattern; notes are cut off at the end of the pattern.
+ */
+export interface Note {
+  id: string;
+  pitch: number; // MIDI note number (60 = C4)
+  start: number; // ticks
+  length: number; // ticks
+  velocity: number; // 1..127
 }
 
 /** A pattern placed on the arrangement timeline. */
@@ -80,6 +94,13 @@ export interface Clip {
   patternId: string;
   lane: number;
   start: number; // ticks
+}
+
+/** The song's key. Only used to highlight (and optionally snap to) scale notes. */
+export interface KeySettings {
+  root: number; // 0 = C .. 11 = B
+  scale: ScaleId;
+  snapToScale: boolean;
 }
 
 export interface Project {
@@ -95,6 +116,7 @@ export interface Project {
   patterns: Pattern[];
   currentPatternId: string;
   clips: Clip[];
+  key: KeySettings;
 }
 
 export const STARTER_KIT_ID = 'veyra-starter';
@@ -115,7 +137,7 @@ export function newId(prefix: string): string {
 }
 
 export function createPattern(name: string, steps = 16, id = newId('pat')): Pattern {
-  return { id, name, steps, swing: 50, rows: Array.from({ length: 16 }, () => new Array(steps).fill(0)) };
+  return { id, name, steps, swing: 50, rows: Array.from({ length: 16 }, () => new Array(steps).fill(0)), notes: [] };
 }
 
 export function patternTicks(p: Pattern): number {
@@ -157,7 +179,13 @@ export function createDefaultProject(): Project {
     patterns: [createPattern('Pattern 1', 16, 'pat-1')],
     currentPatternId: 'pat-1',
     clips: [],
+    key: { root: 0, scale: 'minor', snapToScale: false },
   };
+}
+
+/** True for a sound that the user imported (stored in their sample library). */
+export function isUserSound(soundId: string): boolean {
+  return soundId.startsWith('user:');
 }
 
 export function findChannel(p: Project, id: string): Channel | undefined {

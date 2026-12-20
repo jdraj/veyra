@@ -4,6 +4,8 @@ import { currentPattern, patternTicks, stepTick, type Pattern, type Project } fr
 export type PlayMode = 'pattern' | 'song';
 
 export interface DrumHit { pad: number; velocity: number }
+/** A synth note from the piano roll. `length` is in ticks, already cut at the pattern end. */
+export interface SynthNote { pitch: number; velocity: number; length: number }
 
 /** Push every step of `pat` that starts in [from, to) (pattern-local ticks), shifted by `offset`. */
 function collectPattern(pat: Pattern, from: number, to: number, offset: number, out: SchedEvent[]): void {
@@ -15,10 +17,16 @@ function collectPattern(pat: Pattern, from: number, to: number, offset: number, 
       if (v > 0) out.push({ tick: t + offset, source: 'drums', data: { pad, velocity: v / 127 } satisfies DrumHit });
     }
   }
+  const len = patternTicks(pat);
+  for (const n of pat.notes) {
+    if (n.start < from || n.start >= to || n.start >= len) continue;
+    const length = Math.min(n.length, len - n.start);
+    out.push({ tick: n.start + offset, source: 'synth', data: { pitch: n.pitch, velocity: n.velocity / 127, length } satisfies SynthNote });
+  }
 }
 
 /**
- * Turns patterns into drum hits. In pattern mode the selected pattern repeats
+ * Turns patterns into drum hits and synth notes. In pattern mode the selected pattern repeats
  * from tick 0; in song mode every clip on the timeline plays its pattern.
  */
 export class PatternSource implements EventSource {

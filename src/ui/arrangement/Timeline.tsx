@@ -309,6 +309,13 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
       if (!pat.rows.some((row) => row[st] > 0)) continue;
       g.fillRect(cx + stepTick(st, pat.swing) * v.pxPerTick, cy + ch - 9, Math.max(1, 0.6 * (960 / 4) * v.pxPerTick), 5);
     }
+    // And of the synth notes, as thin lines above the steps.
+    if (pat.notes.length) {
+      const ps = pat.notes.map((n) => n.pitch);
+      const lo = Math.min(...ps), span = Math.max(1, Math.max(...ps) - lo);
+      g.fillStyle = 'rgba(183,156,255,0.9)';
+      for (const n of pat.notes) g.fillRect(cx + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
+    }
     g.restore();
   }
 

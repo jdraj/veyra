@@ -4,7 +4,9 @@ import { noteName } from '../../midi/messages';
 import type { Channel, DrumChannel, OscWave, SynthChannel } from '../../project/model';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
-import { engine, hitPad, kit, update, useEngineEvent, useProject } from '../state';
+import { engine, hitPad, kit, noteOffLive, noteOnLive, update, useEngineEvent, useProject } from '../state';
+import { openPadMenu, padDropHandlers } from '../actions';
+import { useLibrary } from '../library';
 
 export function InstrumentsPanel() {
   const project = useProject();
@@ -53,23 +55,27 @@ function DrumCard({ ch }: { ch: DrumChannel }) {
   }, []);
   useEngineEvent(onEvent);
 
+  useLibrary();
+  const [dropOn, setDropOn] = useState<number | null>(null);
   const pad = (i: number) => {
     const sound = kit?.sounds.get(ch.pads[i].soundId);
     return (
       <button
         key={i}
-        className={`pad${hits[i] ? ' hit' : ''}`}
+        className={`pad${hits[i] ? ' hit' : ''}${dropOn === i ? ' drop' : ''}${sound ? '' : ' missing'}`}
         data-testid={`pad-${i + 1}`}
+        onContextMenu={(e) => openPadMenu(e, i)}
+        {...padDropHandlers(i, (v) => setDropOn(v ? i : null))}
         onPointerDown={(e) => {
           // Lower on the pad = softer, like a real pad.
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           const vel = 0.45 + 0.55 * (1 - (e.clientY - r.top) / r.height);
           hitPad(i, vel);
         }}
-        title={`Pad ${i + 1}: ${sound?.name ?? 'empty'}. Click to play (higher = louder).`}
+        title={`Pad ${i + 1}: ${sound?.name ?? 'missing sample'}. Click to play (higher = louder). Right-click or drop a file to load a sample.`}
       >
         <span className="num">{i + 1}</span>
-        <span>{sound?.name ?? 'Empty'}</span>
+        <span>{sound?.name ?? 'Missing'}</span>
       </button>
     );
   };
@@ -157,8 +163,8 @@ function Keyboard({ first, octaves, active }: { first: number; octaves: number; 
   const down = useRef<number | null>(null);
   const notes = Array.from({ length: octaves * 12 + 1 }, (_, i) => first + i);
   const whites = notes.filter((n) => !BLACK.has(n % 12));
-  const press = (n: number) => { down.current = n; engine?.noteOn(n, 0.8); };
-  const release = () => { if (down.current !== null) engine?.noteOff(down.current); down.current = null; };
+  const press = (n: number) => { down.current = n; noteOnLive(n, 0.8); };
+  const release = () => { if (down.current !== null) noteOffLive(down.current); down.current = null; };
   const handlers = (n: number) => ({
     onPointerDown: (e: React.PointerEvent) => { (e.target as Element).releasePointerCapture?.(e.pointerId); press(n); },
     onPointerEnter: (e: React.PointerEvent) => { if (e.buttons === 1 && down.current !== n) { release(); press(n); } },

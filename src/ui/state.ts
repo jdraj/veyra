@@ -9,6 +9,7 @@ import { parseProject, serializeProject, ProjectFileError } from '../project/ser
 import { renderOffline } from '../engine/render/offline';
 import { getTarget } from '../project/targets';
 import { bridge, downloadFile, pickTextFile } from './platform';
+import { loadLibrary } from './library';
 
 /**
  * App-wide state and the glue between the three independent parts:
@@ -54,16 +55,44 @@ export interface Session {
   filePath: string | null;
   audioReady: boolean;
   audioError: string | null;
-  dock: 'rack' | 'instruments' | 'midi';
+  dock: 'rack' | 'piano' | 'instruments' | 'midi';
   recording: boolean;
   playMode: 'pattern' | 'song';
+  /** Piano roll grid and record quantize, in ticks (0 = off). */
+  noteGrid: number;
+  /** Name of the MIDI output that receives MIDI clock, or null for none. Remembered. */
+  clockOut: string | null;
+  /** Audio buffer size. 'low' asks Windows for its smallest buffer. Remembered; applies on restart. */
+  audioBuffer: 'low' | 'standard';
 }
 
-export let session: Session = { metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null, dock: 'rack', recording: false, playMode: 'pattern' };
+const PREFS_KEY = 'veyra.prefs.v1';
+type Prefs = Pick<Session, 'clockOut' | 'audioBuffer'>;
+function loadPrefs(): Prefs {
+  const d: Prefs = { clockOut: null, audioBuffer: 'low' };
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
+    return {
+      clockOut: typeof raw.clockOut === 'string' ? raw.clockOut : d.clockOut,
+      audioBuffer: raw.audioBuffer === 'standard' ? 'standard' : d.audioBuffer,
+    };
+  } catch {
+    return d;
+  }
+}
+
+export let session: Session = {
+  metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
+  dock: 'rack', recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+};
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
   session = { ...session, ...patch };
   engine?.setMetronome(session.metronome, session.metronomeVolume);
+  engine?.setMidiClock(!!session.clockOut);
+  if ('clockOut' in patch || 'audioBuffer' in patch) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ clockOut: session.clockOut, audioBuffer: session.audioBuffer })); } catch { /* ignore */ }
+  }
   for (const fn of sessionListeners) fn();
 }
 export function useSession(): Session {
@@ -103,10 +132,16 @@ export function startAudio(): Promise<void> {
 
 async function doStartAudio(): Promise<void> {
   try {
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    // A latency hint of 0 asks for the smallest buffer the sound card allows
+    // (on Windows 10/11 that uses the low-latency shared mode when the driver
+    // supports it). 'interactive' is Chromium's normal, slightly larger buffer.
+    const ctx = new AudioContext({ latencyHint: session.audioBuffer === 'low' ? 0 : 'interactive' });
     kit = await loadKit(ctx, kitBaseUrl(STARTER_KIT_ID));
+    for (const w of await loadLibrary(ctx, kit)) toast(w, 'error');
     engine = new Engine(ctx, history.get(), kit);
     engine.setMetronome(session.metronome, session.metronomeVolume);
+    engine.midiOut = sendClock;
+    engine.setMidiClock(!!session.clockOut);
     history.subscribe(() => engine?.applyProject(history.get()));
     engine.on((e) => engineEventListeners.forEach((fn) => fn(e)));
     setSession({ audioReady: true });
@@ -118,6 +153,11 @@ async function doStartAudio(): Promise<void> {
 }
 
 const engineEventListeners = new Set<(e: EngineEvent) => void>();
+/** Listen to engine events outside React (e.g. the recorder hearing Stop). */
+export function addEngineListener(fn: (e: EngineEvent) => void): () => void {
+  engineEventListeners.add(fn);
+  return () => engineEventListeners.delete(fn);
+}
 export function useEngineEvent(fn: (e: EngineEvent) => void): void {
   useEffect(() => {
     engineEventListeners.add(fn);
@@ -138,6 +178,39 @@ export function useTransportPlaying(): boolean {
 }
 
 // ---------- MIDI ----------
+
+/**
+ * Send a MIDI clock byte so it arrives when its beat is heard. The engine
+ * gives an audio-clock time; Web MIDI wants performance.now() time. Sending
+ * output-latency early means an arpeggiator's notes, which come back into
+ * Veyra and are delayed by the same latency, land on the beat.
+ */
+function sendClock(bytes: number[], time: number): void {
+  if (!engine || !session.clockOut) return;
+  const ctx = engine.ctx as AudioContext;
+  const now = performance.now();
+  // getOutputTimestamp pairs an audio time with the moment it reaches the
+  // speakers, which is steadier than reading currentTime and now separately.
+  const ts = ctx.getOutputTimestamp?.();
+  const heard = ts && ts.performanceTime && ts.contextTime !== undefined
+    ? ts.performanceTime + (time - ts.contextTime) * 1000
+    : now + (time - ctx.currentTime + engine.outputLatency) * 1000;
+  midi.send(session.clockOut, bytes, Math.max(now, heard - engine.outputLatency * 1000));
+}
+
+/** Lets the recorder hear live notes without this module depending on it. */
+export const noteListeners = new Set<(note: number, velocity: number, on: boolean) => void>();
+
+/** Play a synth note live (MIDI or on-screen keys) and let the recorder know. */
+export function noteOnLive(note: number, velocity: number): void {
+  engine?.noteOn(note, velocity);
+  noteListeners.forEach((fn) => fn(note, velocity, true));
+}
+
+export function noteOffLive(note: number): void {
+  engine?.noteOff(note);
+  noteListeners.forEach((fn) => fn(note, 0, false));
+}
 
 /** Lets the recorder hear pad hits without this module depending on it. */
 export const padHitListeners = new Set<(pad: number, velocity: number) => void>();
@@ -160,14 +233,14 @@ function playAction(a: MidiAction): void {
     case 'note':
       if (a.on) {
         sustained.delete(a.note);
-        engine.noteOn(a.note, a.velocity);
+        noteOnLive(a.note, a.velocity);
       } else if (sustainOn) sustained.add(a.note);
-      else engine.noteOff(a.note);
+      else noteOffLive(a.note);
       break;
     case 'sustain':
       sustainOn = a.on;
       if (!a.on) {
-        for (const n of sustained) engine.noteOff(n);
+        for (const n of sustained) noteOffLive(n);
         sustained.clear();
       }
       break;
@@ -269,5 +342,5 @@ declare global {
   interface Window { __veyra?: unknown }
 }
 if (typeof window !== 'undefined') {
-  window.__veyra = { history, midi, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject };
+  window.__veyra = { history, midi, setSession, get session() { return session; }, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject };
 }
