@@ -93,6 +93,12 @@ export class History<T> {
     this.emit();
   }
 
+  /** Treat the current state as not saved (e.g. work restored from an autosave). */
+  markUnsaved(): void {
+    this.savedRevision = -1;
+    this.emit();
+  }
+
   markSaved(): void {
     this.savedRevision = this.revision;
     this.emit();

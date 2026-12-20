@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from 'electron';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { autoUpdater } from 'electron-updater';
@@ -21,6 +21,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win: BrowserWindow | null = null;
+const autosavePath = () => path.join(app.getPath('userData'), 'autosave.veyra');
 let dirty = false;
 
 function createWindow(): void {
@@ -53,6 +54,8 @@ function createWindow(): void {
       detail: 'If you quit now, your latest changes will be lost.',
     });
     if (choice === 0) e.preventDefault();
+    // You chose to throw the changes away, so don't offer them back next time.
+    else void rm(autosavePath(), { force: true });
   });
 
   if (DEV_URL) void win.loadURL(DEV_URL);
@@ -96,6 +99,31 @@ app.whenReady().then(() => {
     if (res.canceled || res.filePaths.length === 0) return null;
     const p = res.filePaths[0];
     return { path: p, json: await readFile(p, 'utf8') };
+  });
+
+  ipcMain.handle('file:saveAudio', async (_e, data: ArrayBuffer, suggestedName: string) => {
+    const res = await dialog.showSaveDialog(win!, {
+      title: 'Export audio',
+      defaultPath: path.join(app.getPath('music'), suggestedName),
+      filters: [{ name: 'WAV audio', extensions: ['wav'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    await writeFile(res.filePath, Buffer.from(data));
+    return { path: res.filePath };
+  });
+
+  ipcMain.handle('autosave:write', async (_e, json: string) => {
+    await writeFile(autosavePath(), json, 'utf8');
+  });
+  ipcMain.handle('autosave:read', async () => {
+    try {
+      return await readFile(autosavePath(), 'utf8');
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('autosave:clear', async () => {
+    await rm(autosavePath(), { force: true });
   });
 
   ipcMain.on('project:dirty', (_e, value: boolean) => {

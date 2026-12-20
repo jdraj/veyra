@@ -277,3 +277,40 @@ button, input, select { font: inherit; color: inherit; }
 .clock-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .rack-head .btn { white-space: nowrap; flex-shrink: 0; }
 .rack-head .hint-right { margin-left: auto; flex: 1 1 0; min-width: 0; color: var(--text-3); font-size: 11px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- mixer ---------- */
+.mixer { display: flex; gap: 8px; align-items: stretch; min-width: max-content; }
+.mix-sep { width: 1px; background: var(--line); margin: 0 4px; }
+.strip { width: 112px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.strip.fx { width: 150px; }
+.strip-name { font-weight: 600; align-self: stretch; text-align: center; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.strip-label { align-self: stretch; display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.strip-label .gr { margin-left: auto; color: var(--accent-2); font-size: 10px; text-transform: none; font-family: var(--mono); }
+.strip-group { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 4px; }
+.strip-group.grid2 { display: grid; grid-template-columns: 1fr 1fr; }
+.strip-group .knob .label, .strip-group .knob .value { font-size: 9px; }
+.strip-bottom { display: flex; gap: 8px; align-items: flex-end; margin-top: auto; }
+.strip-value { font-family: var(--mono); font-size: 10px; color: var(--text-2); }
+.strip-note { color: var(--text-3); font-size: 11px; text-align: center; margin: auto 0 0; }
+.fader { position: relative; width: 22px; cursor: ns-resize; touch-action: none; outline: none; }
+.fader:focus-visible .fader-cap { outline: 1px solid var(--accent); }
+.fader-track { position: absolute; left: 9px; top: 7px; bottom: 7px; width: 4px; border-radius: 2px; background: var(--bg-4); }
+.fader-fill { position: absolute; left: 9px; bottom: 7px; width: 4px; border-radius: 2px; background: var(--accent); }
+.fader-cap { position: absolute; left: 0; width: 22px; height: 14px; border-radius: 3px; background: var(--text-2); border: 1px solid var(--bg-0); transform: translateY(0); }
+.fader.learning .fader-cap { background: var(--coral); }
+
+/* ---------- export dialog ---------- */
+.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: grid; place-items: center; z-index: 50; }
+.modal { width: 420px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.modal h2 { margin: 0; font-size: 15px; }
+.modal .opt { display: flex; align-items: center; gap: 8px; }
+.modal .opt label { color: var(--text-2); width: 110px; }
+.modal .note { color: var(--text-3); font-size: 11px; margin: 0; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.progress { height: 4px; background: var(--bg-4); border-radius: 2px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); }
+
+.strip:not(.fx):not(.master) { width: auto; }
+.strip-body { display: flex; gap: 10px; flex: 1; }
+.strip-knobs { display: flex; flex-direction: column; gap: 2px; }
+.strip-out { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }

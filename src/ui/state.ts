@@ -55,7 +55,12 @@ export interface Session {
   filePath: string | null;
   audioReady: boolean;
   audioError: string | null;
-  dock: 'rack' | 'piano' | 'instruments' | 'midi';
+  dock: 'rack' | 'piano' | 'instruments' | 'mixer' | 'midi';
+  /** The clip selected on the timeline (for Delete, copy, paste, duplicate). */
+  selectedClip: string | null;
+  exportOpen: boolean;
+  /** An autosave from a session that ended with unsaved changes, offered for restore. */
+  restore: AutosaveData | null;
   recording: boolean;
   playMode: 'pattern' | 'song';
   /** Piano roll grid and record quantize, in ticks (0 = off). */
@@ -83,7 +88,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -337,10 +342,81 @@ export function newProject(): void {
 
 history.subscribe(() => bridge?.setDirty(history.dirty));
 
+// ---------- autosave ----------
+
+/**
+ * Every minute, if there are unsaved changes, Veyra writes a copy of the
+ * project to its own folder. Saving (or choosing to discard changes) clears it.
+ * If Veyra closes any other way (a crash, a power cut), the copy is offered
+ * back the next time it starts.
+ */
+export interface AutosaveData { format: 'veyra-autosave'; savedAt: number; filePath: string | null; project: string }
+
+const AUTOSAVE_KEY = 'veyra.autosave.v1';
+const AUTOSAVE_MS = 60_000;
+let autosavedVersion = -1;
+
+const store = {
+  write: (json: string) => (bridge ? bridge.autosave.write(json) : Promise.resolve(localStorage.setItem(AUTOSAVE_KEY, json))),
+  read: () => (bridge ? bridge.autosave.read() : Promise.resolve(localStorage.getItem(AUTOSAVE_KEY))),
+  clear: () => (bridge ? bridge.autosave.clear() : Promise.resolve(localStorage.removeItem(AUTOSAVE_KEY))),
+};
+
+export async function autosaveNow(): Promise<void> {
+  if (!history.dirty || history.version === autosavedVersion) return;
+  const data: AutosaveData = { format: 'veyra-autosave', savedAt: Date.now(), filePath: session.filePath, project: serializeProject(history.get()) };
+  try {
+    await store.write(JSON.stringify(data));
+    autosavedVersion = history.version;
+  } catch { /* disk full or similar: try again next minute */ }
+}
+
+/** Look for an autosave left behind by a session that didn't close normally. */
+export async function checkAutosave(): Promise<void> {
+  try {
+    const raw = await store.read();
+    if (!raw) return;
+    const data = JSON.parse(raw) as AutosaveData;
+    if (data?.format !== 'veyra-autosave' || typeof data.project !== 'string') { await store.clear(); return; }
+    setSession({ restore: data });
+  } catch {
+    await store.clear().catch(() => {});
+  }
+}
+
+export function restoreAutosave(accept: boolean): void {
+  const data = session.restore;
+  setSession({ restore: null });
+  if (!data) return;
+  if (accept) {
+    try {
+      const { project, warnings } = parseProject(data.project);
+      engine?.stop();
+      history.reset(project);
+      // Restored work is not saved yet: keep it marked as changed.
+      history.markUnsaved();
+      setSession({ filePath: data.filePath });
+      toast(`Restored ${project.name} from ${new Date(data.savedAt).toLocaleTimeString()}. Save it to keep it.`);
+      for (const w of warnings) toast(w, 'error');
+    } catch {
+      toast('That autosave could not be read.', 'error');
+    }
+  }
+  void store.clear();
+}
+
+let lastClean = !history.dirty;
+history.subscribe(() => {
+  // Saved, opened or new: nothing left to recover.
+  if (!history.dirty && !lastClean) void store.clear();
+  lastClean = !history.dirty;
+});
+if (typeof window !== 'undefined') setInterval(() => void autosaveNow(), AUTOSAVE_MS);
+
 // Test hooks: lets automated tests drive the app the way a user or a MIDI device would.
 declare global {
   interface Window { __veyra?: unknown }
 }
 if (typeof window !== 'undefined') {
-  window.__veyra = { history, midi, setSession, get session() { return session; }, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject };
+  window.__veyra = { autosaveNow, checkAutosave, history, midi, setSession, get session() { return session; }, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject };
 }

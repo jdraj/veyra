@@ -1,4 +1,4 @@
-import { createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Project } from '../project/model';
+import { clipLength, createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet, type SynthPreset } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
@@ -262,6 +262,66 @@ export function moveClip(id: string, lane: number, start: number, mergeKey: stri
 
 export function deleteClip(id: string): void {
   update('Delete clip', (p) => { p.clips = p.clips.filter((c) => c.id !== id); });
+  if (session.selectedClip === id) setSession({ selectedClip: null });
+}
+
+/** Make a clip longer (its pattern repeats) or shorter (it is cut off). */
+export function resizeClip(id: string, length: number, mergeKey: string): void {
+  update('Resize clip', (p) => {
+    const c = p.clips.find((x) => x.id === id);
+    if (c) c.length = Math.max(STEP_TICKS, Math.round(length));
+  }, { mergeKey });
+}
+
+/** Put a copy of a clip straight after it on the same track. */
+export function duplicateClip(id: string): void {
+  const p = history.get();
+  const c = p.clips.find((x) => x.id === id);
+  const pat = c && p.patterns.find((x) => x.id === c.patternId);
+  if (!c || !pat) return;
+  const nid = newId('clip');
+  update('Duplicate clip', (d) => { d.clips.push({ ...c, id: nid, start: c.start + clipLength(c, pat) }); });
+  setSession({ selectedClip: nid });
+}
+
+let clipboard: { patternId: string; length?: number; lane: number } | null = null;
+
+export function copyClip(id: string): void {
+  const c = history.get().clips.find((x) => x.id === id);
+  if (!c) return;
+  clipboard = { patternId: c.patternId, length: c.length, lane: c.lane };
+  toast('Clip copied. Move the playhead and press Ctrl+V to paste it there.');
+}
+
+/** Paste the copied clip at the playhead, on the selected clip's track or the original one. */
+export function pasteClip(): void {
+  if (!clipboard) return;
+  const p = history.get();
+  if (!p.patterns.some((x) => x.id === clipboard!.patternId)) { toast('The copied clip\'s pattern was deleted.'); return; }
+  const sel = p.clips.find((x) => x.id === session.selectedClip);
+  const lane = sel?.lane ?? clipboard.lane;
+  const start = Math.max(0, Math.round((engine?.position ?? 0) / STEP_TICKS) * STEP_TICKS);
+  const nid = newId('clip');
+  const cb = clipboard;
+  update('Paste clip', (d) => {
+    const clip = { id: nid, patternId: cb.patternId, lane, start } as Project['clips'][number];
+    if (cb.length !== undefined) clip.length = cb.length;
+    d.clips.push(clip);
+  });
+  setSession({ selectedClip: nid });
+}
+
+/** Give a clip its own copy of the pattern, so editing it leaves the other clips alone. */
+export function makeClipUnique(id: string): void {
+  update('Make clip unique', (p) => {
+    const c = p.clips.find((x) => x.id === id);
+    const src = c && p.patterns.find((x) => x.id === c.patternId);
+    if (!c || !src) return;
+    const np = { ...structuredClone(src), id: newId('pat'), name: nextName(p, src.name.replace(/ \d+$/, '')) };
+    p.patterns.splice(p.patterns.indexOf(src) + 1, 0, np);
+    c.patternId = np.id;
+    p.currentPatternId = np.id;
+  });
 }
 
 padHitListeners.add(recordPadHit);

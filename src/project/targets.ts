@@ -1,5 +1,5 @@
 import { clampTempo } from '../engine/transport/timing';
-import { findChannel, type Project, type SynthChannel, type SynthParams } from './model';
+import { findChannel, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
 
 /**
  * Every continuous control in Veyra (on-screen knob or hardware knob) points
@@ -44,6 +44,40 @@ const SYNTH_PARAMS: Record<SynthKey, { label: string; map: { to(n: number): numb
   sustain: { label: 'Sustain', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
   release: { label: 'Release', map: expMap(0.01, 4), fmt: fmtSec },
   detune: { label: 'Detune', map: linMap(0, 50), fmt: (v) => `${v.toFixed(0)} ct` },
+};
+
+const fmtGainDb = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+const fmtPct = (v: number) => `${Math.round(v * 100)}%`;
+const round1 = (v: number) => Math.round(v * 10) / 10;
+const roundId = (v: number) => v;
+
+type MixKey = 'eqLow' | 'eqMid' | 'eqHigh' | 'eqMidFreq' | 'compThreshold' | 'compRatio' | 'sendReverb' | 'sendDelay';
+interface MixParam {
+  label: string;
+  map: { to(n: number): number; from(v: number): number };
+  fmt(v: number): string;
+  read(c: Channel): number;
+  write(c: Channel, v: number): void;
+  round(v: number): number;
+  defaultNorm: number;
+}
+const eqGain = linMap(-12, 12);
+const MIX_PARAMS: Record<MixKey, MixParam> = {
+  eqLow: { label: 'EQ low', map: eqGain, fmt: fmtGainDb, read: (c) => c.eq.low, write: (c, v) => { c.eq.low = v; }, round: round1, defaultNorm: 0.5 },
+  eqMid: { label: 'EQ mid', map: eqGain, fmt: fmtGainDb, read: (c) => c.eq.mid, write: (c, v) => { c.eq.mid = v; }, round: round1, defaultNorm: 0.5 },
+  eqHigh: { label: 'EQ high', map: eqGain, fmt: fmtGainDb, read: (c) => c.eq.high, write: (c, v) => { c.eq.high = v; }, round: round1, defaultNorm: 0.5 },
+  eqMidFreq: { label: 'EQ mid frequency', map: expMap(200, 5000), fmt: fmtHz, read: (c) => c.eq.midFreq, write: (c, v) => { c.eq.midFreq = v; }, round: Math.round, defaultNorm: expMap(200, 5000).from(1000) },
+  compThreshold: { label: 'compressor threshold', map: linMap(-40, 0), fmt: (v) => `${v.toFixed(0)} dB`, read: (c) => c.comp.threshold, write: (c, v) => { c.comp.threshold = v; }, round: Math.round, defaultNorm: linMap(-40, 0).from(-18) },
+  compRatio: { label: 'compressor ratio', map: expMap(1, 20), fmt: (v) => `${v.toFixed(1)}:1`, read: (c) => c.comp.ratio, write: (c, v) => { c.comp.ratio = v; }, round: round1, defaultNorm: expMap(1, 20).from(4) },
+  sendReverb: { label: 'reverb send', map: linMap(0, 1), fmt: fmtPct, read: (c) => c.sends.reverb, write: (c, v) => { c.sends.reverb = v; }, round: roundId, defaultNorm: 0 },
+  sendDelay: { label: 'delay send', map: linMap(0, 1), fmt: fmtPct, read: (c) => c.sends.delay, write: (c, v) => { c.sends.delay = v; }, round: roundId, defaultNorm: 0 },
+};
+
+type FxKey = 'fx.reverb.decay' | 'fx.delay.feedback' | 'fx.delay.tone';
+const FX_PARAMS: Record<FxKey, { label: string; map: { to(n: number): number; from(v: number): number }; fmt(v: number): string; read(p: Project): number; write(p: Project, v: number): void; defaultNorm: number }> = {
+  'fx.reverb.decay': { label: 'Reverb decay', map: expMap(0.3, 6), fmt: fmtSec, read: (p) => p.fx.reverb.decay, write: (p, v) => { p.fx.reverb.decay = round1(v * 10) / 10; }, defaultNorm: expMap(0.3, 6).from(1.8) },
+  'fx.delay.feedback': { label: 'Delay feedback', map: linMap(0, 0.9), fmt: fmtPct, read: (p) => p.fx.delay.feedback, write: (p, v) => { p.fx.delay.feedback = v; }, defaultNorm: linMap(0, 0.9).from(0.35) },
+  'fx.delay.tone': { label: 'Delay tone', map: expMap(500, 12000), fmt: fmtHz, read: (p) => p.fx.delay.tone, write: (p, v) => { p.fx.delay.tone = Math.round(v); }, defaultNorm: expMap(500, 12000).from(4000) },
 };
 
 function synthOf(p: Project, id: string): SynthChannel | undefined {
@@ -92,6 +126,36 @@ export function getTarget(id: string): ControlTarget | undefined {
         if (!c) return '';
         return prop === 'volume' ? fmtDb(c.volume) : fmtPan(c.pan);
       },
+    };
+  }
+  m = /^channel:([\w-]+)\.(eqLow|eqMid|eqHigh|eqMidFreq|compThreshold|compRatio|sendReverb|sendDelay)$/.exec(id);
+  if (m) {
+    const [, chId, key] = m;
+    const def = MIX_PARAMS[key as MixKey];
+    const name = `${chId[0].toUpperCase()}${chId.slice(1)}`;
+    return {
+      id, label: `${name} ${def.label}`, defaultNorm: def.defaultNorm,
+      get: (p) => {
+        const c = findChannel(p, chId);
+        return c ? def.map.from(def.read(c)) : 0;
+      },
+      set: (p, n) => {
+        const c = findChannel(p, chId);
+        if (c) def.write(c, def.round(def.map.to(n)));
+      },
+      format: (p) => {
+        const c = findChannel(p, chId);
+        return c ? def.fmt(def.read(c)) : '';
+      },
+    };
+  }
+  if (id === 'fx.reverb.decay' || id === 'fx.delay.feedback' || id === 'fx.delay.tone') {
+    const def = FX_PARAMS[id];
+    return {
+      id, label: def.label, defaultNorm: def.defaultNorm,
+      get: (p) => def.map.from(def.read(p)),
+      set: (p, n) => def.write(p, def.map.to(n)),
+      format: (p) => def.fmt(def.read(p)),
     };
   }
   m = /^synth:([\w-]+)\.(\w+)$/.exec(id);

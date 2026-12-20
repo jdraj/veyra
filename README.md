@@ -74,6 +74,18 @@ to External. The arpeggiator then follows Veyra's tempo while Veyra plays.
   piano roll's grid (choose Off for exact timing). Each loop adds to what's
   there.
 
+## Mixing and exporting
+
+- **Mixer** tab: EQ, compressor, reverb and delay sends, pan and fader for each
+  channel, plus the master with its limiter (on by default, so nothing clips).
+- **Export** (Ctrl+E, or the arrow button in the toolbar): the whole song or
+  the current pattern looped, as a WAV file.
+- **Arranging:** drag a clip's right edge to repeat its pattern. Click a clip
+  to select it, then Ctrl+D to duplicate, Ctrl+C / Ctrl+V to copy it to the
+  playhead, Delete to remove it.
+- **Autosave:** every minute while you have unsaved changes. If Veyra closes
+  unexpectedly, it offers to restore your work when you open it again.
+
 ## Your own samples
 
 Click **Import samples...** in the browser, or drop audio files onto the
@@ -92,4 +104,6 @@ sound.
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | Ctrl+O, Ctrl+N | Open, new project |
+| Ctrl+E | Export audio |
+| Ctrl+D, Ctrl+C, Ctrl+V, Delete | Duplicate, copy, paste (at the playhead), delete the selected clip |
 | Esc | Cancel MIDI Learn and silence all notes |

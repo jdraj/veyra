@@ -1,4 +1,5 @@
 import { ChannelStrip } from './mixer/channel';
+import { DelayBus, MasterBus, ReverbBus } from './mixer/effects';
 import { DrumSampler } from './instruments/sampler';
 import { PolySynth } from './instruments/synth';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
@@ -9,7 +10,7 @@ import { MidiClockSource } from './transport/midiClock';
 import { secondsPerTick } from './transport/timing';
 import type { SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
-import { faderToGain, type Project } from '../project/model';
+import { delayTicks, faderToGain, type Project } from '../project/model';
 
 /**
  * The Veyra audio engine. The UI talks to the engine only through the public
@@ -38,6 +39,9 @@ export class Engine {
    */
   midiOut: ((bytes: number[], time: number) => void) | null = null;
   private readonly master: ChannelStrip;
+  private readonly masterBus: MasterBus;
+  private readonly reverb: ReverbBus;
+  private readonly delay: DelayBus;
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
   private readonly synth: PolySynth;
@@ -54,9 +58,13 @@ export class Engine {
 
   constructor(readonly ctx: BaseAudioContext, project: Project, private readonly kit: LoadedKit, private readonly live = true) {
     this.project = project;
-    this.master = new ChannelStrip(ctx, ctx.destination);
-    this.strips.set('drums', new ChannelStrip(ctx, this.master.input));
-    this.strips.set('synth', new ChannelStrip(ctx, this.master.input));
+    this.masterBus = new MasterBus(ctx, ctx.destination);
+    this.master = new ChannelStrip(ctx, this.masterBus.input);
+    this.reverb = new ReverbBus(ctx, this.master.input);
+    this.delay = new DelayBus(ctx, this.master.input);
+    const sends = { reverb: this.reverb.input, delay: this.delay.input };
+    this.strips.set('drums', new ChannelStrip(ctx, this.master.input, sends));
+    this.strips.set('synth', new ChannelStrip(ctx, this.master.input, sends));
     this.drums = new DrumSampler(ctx, this.strips.get('drums')!.input);
     const synthCh = project.channels.find((c) => c.kind === 'synth');
     this.synth = new PolySynth(ctx, this.strips.get('synth')!.input, synthCh && synthCh.kind === 'synth' ? synthCh.synth : (undefined as never));
@@ -89,6 +97,9 @@ export class Engine {
   applyProject(p: Project): void {
     this.project = p;
     this.master.setGain(faderToGain(p.master.volume));
+    this.masterBus.setLimiter(p.master.limiter);
+    this.reverb.setDecay(p.fx.reverb.decay);
+    this.delay.set(delayTicks(p.fx.delay.division) * secondsPerTick(p.tempo), p.fx.delay.feedback, p.fx.delay.tone);
     const anySolo = p.channels.some((c) => c.solo);
     for (const ch of p.channels) {
       const strip = this.strips.get(ch.id);
@@ -96,6 +107,9 @@ export class Engine {
       strip.setGain(faderToGain(ch.volume));
       strip.setPan(ch.pan);
       strip.setAudible(!ch.mute && (!anySolo || ch.solo));
+      strip.setEq(ch.eq);
+      strip.setComp(ch.comp);
+      strip.setSends(ch.sends.reverb, ch.sends.delay);
       if (ch.kind === 'drums') {
         ch.pads.forEach((pad, i) => {
           const s = this.kit.sounds.get(pad.soundId);
@@ -256,6 +270,13 @@ export class Engine {
     const channels: Record<string, number> = {};
     for (const [id, strip] of this.strips) channels[id] = strip.readPeak();
     return { master: this.master.readPeak(), channels };
+  }
+
+  /** dB of gain reduction from each channel's compressor right now (0 when off). */
+  compression(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [id, strip] of this.strips) out[id] = strip.gainReduction;
+    return out;
   }
 
   get outputLatency(): number {

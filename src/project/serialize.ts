@@ -1,5 +1,5 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { createDefaultProject, createPattern, defaultSynth, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Note, type Pattern, type Project } from './model';
+import { createDefaultProject, createPattern, defaultSynth, defaultFx, DELAY_DIVISIONS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Note, type Pattern, type Project } from './model';
 import { isScaleId } from './scales';
 
 /**
@@ -57,7 +57,19 @@ export function parseProject(text: string): ParseResult {
       end: num(raw.loop?.end, base.loop.end, 1, 1e9, 'Loop end'),
     },
     snap: SNAP_OPTIONS.includes(raw.snap) ? raw.snap : base.snap,
-    master: { volume: num(raw.master?.volume, base.master.volume, 0, 1, 'Master volume') },
+    master: { volume: num(raw.master?.volume, base.master.volume, 0, 1, 'Master volume'), limiter: bool(raw.master?.limiter, true) },
+    fx: (() => {
+      const d = defaultFx();
+      const r = raw.fx ?? {};
+      return {
+        reverb: { decay: num(r.reverb?.decay, d.reverb.decay, 0.3, 6, 'Reverb decay') },
+        delay: {
+          division: DELAY_DIVISIONS.includes(r.delay?.division) ? r.delay.division : d.delay.division,
+          feedback: num(r.delay?.feedback, d.delay.feedback, 0, 0.9, 'Delay feedback'),
+          tone: num(r.delay?.tone, d.delay.tone, 500, 12000, 'Delay tone'),
+        },
+      };
+    })(),
     channels: [],
     patterns: [],
     currentPatternId: '',
@@ -87,6 +99,22 @@ export function parseProject(text: string): ParseResult {
       pan: num(c.pan, def.pan, -1, 1, `${def.name} pan`),
       mute: bool(c.mute, false),
       solo: bool(c.solo, false),
+      eq: {
+        low: num(c.eq?.low, def.eq.low, -12, 12, `${def.name} EQ low`),
+        mid: num(c.eq?.mid, def.eq.mid, -12, 12, `${def.name} EQ mid`),
+        midFreq: num(c.eq?.midFreq, def.eq.midFreq, 200, 5000, `${def.name} EQ mid frequency`),
+        high: num(c.eq?.high, def.eq.high, -12, 12, `${def.name} EQ high`),
+      },
+      comp: {
+        on: bool(c.comp?.on, def.comp.on),
+        threshold: num(c.comp?.threshold, def.comp.threshold, -40, 0, `${def.name} compressor threshold`),
+        ratio: num(c.comp?.ratio, def.comp.ratio, 1, 20, `${def.name} compressor ratio`),
+      },
+      // Older files had no sends: keep them dry so they sound the same as before.
+      sends: {
+        reverb: num(c.sends?.reverb, c.sends ? def.sends.reverb : 0, 0, 1, `${def.name} reverb send`),
+        delay: num(c.sends?.delay, def.sends.delay, 0, 1, `${def.name} delay send`),
+      },
     };
     let ch: Channel;
     if (def.kind === 'drums') {
@@ -154,6 +182,7 @@ export function parseProject(text: string): ParseResult {
   for (const rc of rawClips) {
     if (!rc || typeof rc.id !== 'string' || !p.patterns.some((x) => x.id === rc.patternId)) continue;
     const clip: Clip = { id: rc.id, patternId: rc.patternId, lane: num(rc.lane, 0, 0, 63, 'Clip lane'), start: num(rc.start, 0, 0, 1e9, 'Clip position') };
+    if (rc.length !== undefined) clip.length = num(rc.length, 960, 60, 1e9, 'Clip length');
     p.clips.push(clip);
   }
   const synthRaw = rawChannels.find((rc) => rc?.kind === 'synth');

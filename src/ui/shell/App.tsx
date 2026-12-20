@@ -7,9 +7,11 @@ import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
 import { PianoRoll } from '../pianoroll/PianoRoll';
-import { setRecording } from '../actions';
+import { Mixer } from '../mixer/Mixer';
+import { ExportDialog } from '../export/ExportDialog';
+import { copyClip, deleteClip, duplicateClip, pasteClip, setRecording } from '../actions';
 import { bridge } from '../platform';
-import { engine, history, midi, newProject, openProject, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
+import { checkAutosave, engine, history, midi, newProject, openProject, restoreAutosave, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
 import { Toolbar } from '../transport/Toolbar';
 import { StatusBar } from './StatusBar';
 
@@ -21,6 +23,7 @@ export function App() {
 
   useEffect(() => {
     void midi.init();
+    void checkAutosave();
     // The desktop app may start audio straight away; a browser needs a click first.
     if (bridge) void startAudio();
   }, []);
@@ -37,6 +40,11 @@ export function App() {
       else if (mod && k === 's') { e.preventDefault(); void saveProject(e.shiftKey); }
       else if (mod && k === 'o') { e.preventDefault(); void openProject(); }
       else if (mod && k === 'n') { e.preventDefault(); newProject(); }
+      else if (mod && k === 'e') { e.preventDefault(); setSession({ exportOpen: true }); }
+      else if (mod && k === 'c' && session.selectedClip) { e.preventDefault(); copyClip(session.selectedClip); }
+      else if (mod && k === 'v') { e.preventDefault(); pasteClip(); }
+      else if (mod && k === 'd' && session.selectedClip) { e.preventDefault(); duplicateClip(session.selectedClip); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && session.selectedClip && !el.closest('.roll-scroll')) { e.preventDefault(); deleteClip(session.selectedClip); }
       else if (!mod && k === 'l') update('Toggle loop', (p) => { p.loop.enabled = !p.loop.enabled; });
       else if (!mod && k === 'm') setSession({ metronome: !session.metronome });
       else if (!mod && k === 'r') setRecording(!session.recording);
@@ -44,7 +52,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session.metronome, session.recording]);
+  }, [session.metronome, session.recording, session.selectedClip]);
 
   return (
     <div className="app" style={{ ['--dock-h' as string]: `${dockH}px` }}>
@@ -63,13 +71,30 @@ export function App() {
           <button role="tab" aria-selected={session.dock === 'rack'} className={`dock-tab${session.dock === 'rack' ? ' active' : ''}`} onClick={() => setSession({ dock: 'rack' })}>Channel Rack</button>
           <button role="tab" aria-selected={session.dock === 'piano'} className={`dock-tab${session.dock === 'piano' ? ' active' : ''}`} onClick={() => setSession({ dock: 'piano' })}>Piano Roll</button>
           <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
+          <button role="tab" aria-selected={session.dock === 'mixer'} className={`dock-tab${session.dock === 'mixer' ? ' active' : ''}`} onClick={() => { setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); }}>Mixer</button>
           <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
         </div>
-        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'piano' ? <PianoRoll /> : session.dock === 'instruments' ? <InstrumentsPanel /> : <MidiPanel />}</div>
+        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'piano' ? <PianoRoll /> : session.dock === 'instruments' ? <InstrumentsPanel /> : session.dock === 'mixer' ? <Mixer /> : <MidiPanel />}</div>
       </section>
       <StatusBar />
 
       <ContextMenuHost />
+      {session.exportOpen && <ExportDialog />}
+      {session.restore && session.audioReady && (
+        <div className="modal-back">
+          <div className="modal" role="dialog" aria-label="Restore unsaved work" data-testid="restore-dialog">
+            <h2>Restore unsaved work?</h2>
+            <p className="note" style={{ fontSize: 12 }}>
+              Veyra didn't close normally last time. It kept a copy of your project from {new Date(session.restore.savedAt).toLocaleString()}
+              {session.restore.filePath ? ` (${session.restore.filePath.split(/[\\/]/).pop()})` : ''}.
+            </p>
+            <div className="actions">
+              <button className="btn" onClick={() => restoreAutosave(false)}>Discard</button>
+              <button className="btn on" onClick={() => restoreAutosave(true)} data-testid="restore-yes">Restore</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.tone}`}>{t.text}</div>)}
       </div>

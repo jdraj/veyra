@@ -96,7 +96,7 @@ describe('project files with notes', () => {
     delete p.key;
     for (const pat of p.patterns) delete pat.notes;
     const { project, warnings } = parseProject(JSON.stringify(p));
-    expect(project.version).toBe(3);
+    expect(project.version).toBe(4);
     expect(project.patterns[0].notes).toEqual([]);
     expect(project.key).toEqual({ root: 0, scale: 'minor', snapToScale: false });
     expect(warnings).toEqual([]);

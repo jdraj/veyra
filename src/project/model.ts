@@ -8,7 +8,7 @@ import type { ScaleId } from './scales';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 3;
+export const PROJECT_VERSION = 4;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -24,6 +24,20 @@ export interface SynthParams {
   detune: number; // cents between the two oscillators
 }
 
+/** Three-band EQ. Gains in dB (-12..+12); the middle band's centre is adjustable. */
+export interface EqSettings {
+  low: number; // shelf at 120 Hz
+  mid: number; // bell at midFreq
+  midFreq: number; // Hz, 200..5000
+  high: number; // shelf at 8 kHz
+}
+
+export interface CompSettings {
+  on: boolean;
+  threshold: number; // dB, -40..0
+  ratio: number; // 1..20
+}
+
 export interface ChannelBase {
   id: string;
   name: string;
@@ -31,6 +45,40 @@ export interface ChannelBase {
   pan: number; // -1..1
   mute: boolean;
   solo: boolean;
+  eq: EqSettings;
+  comp: CompSettings;
+  /** Post-fader send levels to the shared reverb and delay, 0..1. */
+  sends: { reverb: number; delay: number };
+}
+
+export const DELAY_DIVISIONS = ['1/4', '1/8', '1/8d', '1/8t', '1/16', '1/4d'] as const;
+export type DelayDivision = (typeof DELAY_DIVISIONS)[number];
+
+/** The two shared effects every channel can send to. */
+export interface FxSettings {
+  reverb: { decay: number }; // seconds, 0.3..6
+  delay: { division: DelayDivision; feedback: number; tone: number }; // feedback 0..0.9, tone Hz 500..12000
+}
+
+export function delayTicks(d: DelayDivision): number {
+  switch (d) {
+    case '1/4': return PPQ;
+    case '1/8': return PPQ / 2;
+    case '1/8d': return (PPQ * 3) / 4;
+    case '1/8t': return PPQ / 3;
+    case '1/16': return PPQ / 4;
+    case '1/4d': return (PPQ * 3) / 2;
+  }
+}
+
+export function defaultEq(): EqSettings {
+  return { low: 0, mid: 0, midFreq: 1000, high: 0 };
+}
+export function defaultComp(): CompSettings {
+  return { on: false, threshold: -18, ratio: 4 };
+}
+export function defaultFx(): FxSettings {
+  return { reverb: { decay: 1.8 }, delay: { division: '1/8d', feedback: 0.35, tone: 4000 } };
 }
 
 export interface DrumPad {
@@ -94,6 +142,12 @@ export interface Clip {
   patternId: string;
   lane: number;
   start: number; // ticks
+  /** How long the clip plays (ticks). The pattern repeats to fill it. Missing = one pattern length. */
+  length?: number;
+}
+
+export function clipLength(c: Clip, pat: Pattern): number {
+  return c.length ?? patternTicks(pat);
 }
 
 /** The song's key. Only used to highlight (and optionally snap to) scale notes. */
@@ -111,7 +165,8 @@ export interface Project {
   timeSignature: TimeSignature;
   loop: LoopSettings;
   snap: Snap;
-  master: { volume: number };
+  master: { volume: number; limiter: boolean };
+  fx: FxSettings;
   channels: Channel[];
   patterns: Pattern[];
   currentPatternId: string;
@@ -163,16 +218,19 @@ export function createDefaultProject(): Project {
     timeSignature: { numerator: 4, denominator: 4 },
     loop: { enabled: true, start: 0, end: PPQ * 4 * 4 },
     snap: 'beat',
-    master: { volume: 0.8 },
+    master: { volume: 0.8, limiter: true },
+    fx: defaultFx(),
     channels: [
       {
         id: 'drums', name: 'Drums', kind: 'drums', kitId: STARTER_KIT_ID,
         volume: 0.8, pan: 0, mute: false, solo: false,
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0, delay: 0 },
         pads: STARTER_PAD_ORDER.map((soundId) => ({ soundId, gain: 0.9 })),
       },
       {
         id: 'synth', name: 'Synth', kind: 'synth',
         volume: 0.7, pan: 0, mute: false, solo: false,
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0.15, delay: 0 },
         synth: defaultSynth(),
       },
     ],

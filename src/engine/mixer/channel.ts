@@ -1,22 +1,60 @@
+import type { CompSettings, EqSettings } from '../../project/model';
+
 /**
- * One mixer channel: input -> volume -> pan -> mute -> output, with a level
- * meter tapped after the fader. Parameter changes are smoothed over a few
- * milliseconds so knob moves never click.
+ * One mixer channel:
+ *
+ *   input -> EQ (low shelf, mid bell, high shelf) -> pan -> compressor (or bypass)
+ *         -> volume -> mute -> output
+ *                                  \-> reverb send, delay send (post-fader)
+ *
+ * A level meter is tapped after the mute. Parameter changes are smoothed over
+ * a few milliseconds so knob moves never click.
  */
 const SMOOTH = 0.01;
+
+export interface SendTargets { reverb: AudioNode; delay: AudioNode }
 
 export class ChannelStrip {
   readonly input: GainNode;
   readonly output: GainNode;
+  private readonly low: BiquadFilterNode;
+  private readonly mid: BiquadFilterNode;
+  private readonly high: BiquadFilterNode;
+  private readonly comp: DynamicsCompressorNode;
+  private readonly compWet: GainNode;
+  private readonly compDry: GainNode;
   private readonly volume: GainNode;
   private readonly panner: StereoPannerNode;
   private readonly muteGain: GainNode;
+  private readonly sendReverb: GainNode;
+  private readonly sendDelay: GainNode;
   private readonly analyser: AnalyserNode;
   private readonly samples: Float32Array<ArrayBuffer>;
   private peakHold = 0;
+  private compOn = false;
 
-  constructor(private readonly ctx: BaseAudioContext, destination: AudioNode) {
+  constructor(private readonly ctx: BaseAudioContext, destination: AudioNode, sends?: SendTargets) {
     this.input = ctx.createGain();
+    this.low = ctx.createBiquadFilter();
+    this.low.type = 'lowshelf';
+    this.low.frequency.value = 120;
+    this.mid = ctx.createBiquadFilter();
+    this.mid.type = 'peaking';
+    this.mid.Q.value = 0.9;
+    this.mid.frequency.value = 1000;
+    this.high = ctx.createBiquadFilter();
+    this.high.type = 'highshelf';
+    this.high.frequency.value = 8000;
+    for (const f of [this.low, this.mid, this.high]) f.gain.value = 0;
+
+    this.comp = ctx.createDynamicsCompressor();
+    this.comp.knee.value = 6;
+    this.comp.attack.value = 0.005;
+    this.comp.release.value = 0.15;
+    this.compWet = ctx.createGain();
+    this.compWet.gain.value = 0;
+    this.compDry = ctx.createGain();
+
     this.volume = ctx.createGain();
     this.panner = ctx.createStereoPanner();
     this.muteGain = ctx.createGain();
@@ -24,9 +62,25 @@ export class ChannelStrip {
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.samples = new Float32Array(this.analyser.fftSize);
-    this.input.connect(this.volume).connect(this.panner).connect(this.muteGain).connect(this.output);
+
+    // Pan comes before the compressor: Chromium's compressor always outputs
+    // stereo, so a mono sound must already be stereo (panned, -3 dB in the
+    // centre) or switching the compressor would change its level.
+    this.input.connect(this.low).connect(this.mid).connect(this.high).connect(this.panner);
+    this.panner.connect(this.compDry).connect(this.volume);
+    this.panner.connect(this.comp).connect(this.compWet).connect(this.volume);
+    this.volume.connect(this.muteGain).connect(this.output);
     this.muteGain.connect(this.analyser);
     this.output.connect(destination);
+
+    this.sendReverb = ctx.createGain();
+    this.sendDelay = ctx.createGain();
+    this.sendReverb.gain.value = 0;
+    this.sendDelay.gain.value = 0;
+    if (sends) {
+      this.muteGain.connect(this.sendReverb).connect(sends.reverb);
+      this.muteGain.connect(this.sendDelay).connect(sends.delay);
+    }
   }
 
   setGain(gain: number): void {
@@ -39,6 +93,36 @@ export class ChannelStrip {
 
   setAudible(audible: boolean): void {
     this.muteGain.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, SMOOTH);
+  }
+
+  setEq(eq: EqSettings): void {
+    const t = this.ctx.currentTime;
+    this.low.gain.setTargetAtTime(eq.low, t, SMOOTH);
+    this.mid.gain.setTargetAtTime(eq.mid, t, SMOOTH);
+    this.mid.frequency.setTargetAtTime(eq.midFreq, t, SMOOTH);
+    this.high.gain.setTargetAtTime(eq.high, t, SMOOTH);
+  }
+
+  setComp(c: CompSettings): void {
+    const t = this.ctx.currentTime;
+    this.comp.threshold.setTargetAtTime(c.threshold, t, SMOOTH);
+    this.comp.ratio.setTargetAtTime(c.ratio, t, SMOOTH);
+    if (c.on !== this.compOn) {
+      this.compOn = c.on;
+      this.compWet.gain.setTargetAtTime(c.on ? 1 : 0, t, SMOOTH);
+      this.compDry.gain.setTargetAtTime(c.on ? 0 : 1, t, SMOOTH);
+    }
+  }
+
+  /** How many dB the compressor is turning the sound down right now. */
+  get gainReduction(): number {
+    return this.compOn ? -this.comp.reduction : 0;
+  }
+
+  setSends(reverb: number, delay: number): void {
+    const t = this.ctx.currentTime;
+    this.sendReverb.gain.setTargetAtTime(reverb, t, SMOOTH);
+    this.sendDelay.gain.setTargetAtTime(delay, t, SMOOTH);
   }
 
   /** Peak level (linear) since the last call, with a gentle fall-off for display. */

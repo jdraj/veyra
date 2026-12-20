@@ -15,6 +15,7 @@ export const Icon = {
   record: () => <svg {...P}><circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none" /></svg>,
   search: () => <svg {...P}><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>,
   chevron: () => <svg {...P} width={12} height={12}><path d="m6 4 4 4-4 4" /></svg>,
+  export: () => <svg {...P}><path d="M8 2v8M5 7l3 3 3-3M3 11v3h10v-3" /></svg>,
   speaker: () => <svg {...P}><path d="M3 6h2.5L9 3v10L5.5 10H3zM11.5 5.5a3.5 3.5 0 0 1 0 5" /></svg>,
 };
 

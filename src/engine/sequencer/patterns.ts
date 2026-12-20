@@ -1,5 +1,5 @@
 import type { EventSource, SchedEvent } from '../scheduler/scheduler';
-import { currentPattern, patternTicks, stepTick, type Pattern, type Project } from '../../project/model';
+import { clipLength, currentPattern, patternTicks, stepTick, type Pattern, type Project } from '../../project/model';
 
 export type PlayMode = 'pattern' | 'song';
 
@@ -8,7 +8,7 @@ export interface DrumHit { pad: number; velocity: number }
 export interface SynthNote { pitch: number; velocity: number; length: number }
 
 /** Push every step of `pat` that starts in [from, to) (pattern-local ticks), shifted by `offset`. */
-function collectPattern(pat: Pattern, from: number, to: number, offset: number, out: SchedEvent[]): void {
+function collectPattern(pat: Pattern, from: number, to: number, offset: number, out: SchedEvent[], cutAt = Infinity): void {
   for (let s = 0; s < pat.steps; s++) {
     const t = stepTick(s, pat.swing);
     if (t < from || t >= to) continue;
@@ -20,7 +20,7 @@ function collectPattern(pat: Pattern, from: number, to: number, offset: number, 
   const len = patternTicks(pat);
   for (const n of pat.notes) {
     if (n.start < from || n.start >= to || n.start >= len) continue;
-    const length = Math.min(n.length, len - n.start);
+    const length = Math.min(n.length, len - n.start, cutAt - (n.start + offset));
     out.push({ tick: n.start + offset, source: 'synth', data: { pitch: n.pitch, velocity: n.velocity / 127, length } satisfies SynthNote });
   }
 }
@@ -49,9 +49,15 @@ export class PatternSource implements EventSource {
     for (const clip of p.clips) {
       const pat = p.patterns.find((x) => x.id === clip.patternId);
       if (!pat) continue;
-      const end = clip.start + patternTicks(pat);
+      const end = clip.start + clipLength(clip, pat);
       if (end <= fromTick || clip.start >= toTick) continue;
-      collectPattern(pat, Math.max(0, fromTick - clip.start), Math.min(end, toTick) - clip.start, clip.start, out);
+      // A clip longer than its pattern repeats it; a shorter one cuts it off.
+      const len = patternTicks(pat);
+      const from = Math.max(clip.start, fromTick), to = Math.min(end, toTick);
+      for (let rep = Math.floor((from - clip.start) / len); clip.start + rep * len < to; rep++) {
+        const offset = clip.start + rep * len;
+        collectPattern(pat, Math.max(0, from - offset), Math.min(len, to - offset), offset, out, end);
+      }
     }
   }
 }
