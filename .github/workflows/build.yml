@@ -52,10 +52,29 @@ jobs:
         if: github.ref != 'refs/heads/main' || github.event_name != 'push'
         run: npm run dist:win
       # Pushes to main publish a GitHub Release; installed Veyra apps find it
-      # through "Check for updates".
-      - name: Build and publish release
+      # through "Check for updates". The release is created as a draft first so
+      # the installer and its update files (latest.yml, blockmap) all upload to
+      # one release, then it is published in one step.
+      - name: Create draft release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release create "v$v" --draft --target "$GITHUB_SHA" --title "Veyra $v" --notes "Veyra $v. Install with Veyra-Setup-$v.exe, or use Check for updates in Veyra."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and upload release files
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release view "v$v" --json assets --jq '.assets[].name' | grep -q '^latest.yml$'
+          gh release edit "v$v" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
