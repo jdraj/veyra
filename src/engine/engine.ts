@@ -2,15 +2,18 @@ import { ChannelStrip } from './mixer/channel';
 import { DelayBus, MasterBus, ReverbBus } from './mixer/effects';
 import { DrumSampler } from './instruments/sampler';
 import { PolySynth } from './instruments/synth';
+import { MultiSampler } from './instruments/multisampler';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
 import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
 import { PatternSource, type DrumHit, type PlayMode, type SynthNote } from './sequencer/patterns';
 import { MidiClockSource } from './transport/midiClock';
 import { secondsPerTick } from './transport/timing';
-import type { SynthParams } from '../project/model';
+import type { SampledParams, SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
-import { delayTicks, faderToGain, type Project } from '../project/model';
+import { defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, type Channel, type Project } from '../project/model';
+
+type Instrument = PolySynth | MultiSampler;
 
 /**
  * The Veyra audio engine. The UI talks to the engine only through the public
@@ -44,7 +47,11 @@ export class Engine {
   private readonly delay: DelayBus;
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
-  private readonly synth: PolySynth;
+  private readonly instruments = new Map<string, Instrument>();
+  private readonly sends: { reverb: AudioNode; delay: AudioNode };
+  /** Which channel your keyboard plays: an instrument channel id or `drums:<pad>`. */
+  private liveKey = '';
+  private readonly livePads = new Map<number, (t: number) => void>();
   private readonly clickOut: GainNode;
   private readonly previewOut: GainNode;
   private readonly clicks: { accent: AudioBuffer; normal: AudioBuffer };
@@ -62,12 +69,9 @@ export class Engine {
     this.master = new ChannelStrip(ctx, this.masterBus.input);
     this.reverb = new ReverbBus(ctx, this.master.input);
     this.delay = new DelayBus(ctx, this.master.input);
-    const sends = { reverb: this.reverb.input, delay: this.delay.input };
-    this.strips.set('drums', new ChannelStrip(ctx, this.master.input, sends));
-    this.strips.set('synth', new ChannelStrip(ctx, this.master.input, sends));
+    this.sends = { reverb: this.reverb.input, delay: this.delay.input };
+    this.strips.set('drums', new ChannelStrip(ctx, this.master.input, this.sends));
     this.drums = new DrumSampler(ctx, this.strips.get('drums')!.input);
-    const synthCh = project.channels.find((c) => c.kind === 'synth');
-    this.synth = new PolySynth(ctx, this.strips.get('synth')!.input, synthCh && synthCh.kind === 'synth' ? synthCh.synth : (undefined as never));
 
     // The click goes straight to the speakers: never into the mix or an export.
     this.clickOut = ctx.createGain();
@@ -101,6 +105,7 @@ export class Engine {
     this.reverb.setDecay(p.fx.reverb.decay);
     this.delay.set(delayTicks(p.fx.delay.division) * secondsPerTick(p.tempo), p.fx.delay.feedback, p.fx.delay.tone);
     const anySolo = p.channels.some((c) => c.solo);
+    this.syncChannels(p.channels);
     for (const ch of p.channels) {
       const strip = this.strips.get(ch.id);
       if (!strip) continue;
@@ -115,10 +120,82 @@ export class Engine {
           const s = this.kit.sounds.get(pad.soundId);
           this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId] };
         });
-      } else if (ch.kind === 'synth') {
-        this.synth.setParams(ch.synth);
+      } else {
+        const inst = this.instruments.get(ch.id);
+        if (ch.kind === 'synth' && inst instanceof PolySynth) inst.setParams(ch.synth);
+        else if (ch.kind === 'sampled' && inst instanceof MultiSampler) {
+          inst.setInstrument(ch.instrumentId);
+          inst.setParams(ch.params);
+        }
       }
     }
+  }
+
+  /** Create strips and instruments for new channels; remove those of deleted ones. */
+  private syncChannels(channels: Channel[]): void {
+    const ids = new Set(channels.map((c) => c.id));
+    for (const [id, strip] of this.strips) {
+      if (id === 'drums' || ids.has(id)) continue;
+      this.instruments.get(id)?.dispose();
+      this.instruments.delete(id);
+      strip.dispose();
+      this.strips.delete(id);
+    }
+    for (const ch of channels) {
+      if (!isInstrument(ch)) continue;
+      let strip = this.strips.get(ch.id);
+      if (!strip) {
+        strip = new ChannelStrip(this.ctx, this.master.input, this.sends);
+        this.strips.set(ch.id, strip);
+      }
+      const inst = this.instruments.get(ch.id);
+      const wanted = ch.kind === 'synth' ? PolySynth : MultiSampler;
+      if (inst instanceof wanted) continue;
+      inst?.dispose();
+      const created = ch.kind === 'synth'
+        ? new PolySynth(this.ctx, strip.input, ch.synth)
+        : new MultiSampler(this.ctx, strip.input, ch.instrumentId, ch.params);
+      this.instruments.set(ch.id, created);
+      // Render the samples this channel's notes need now, rather than on the first note.
+      if (created instanceof MultiSampler && this.live) {
+        const id = ch.id;
+        setTimeout(() => {
+          const pitches = new Set<number>([48, 60, 72]);
+          for (const pat of this.project.patterns) for (const n of pat.notes[id] ?? []) pitches.add(n.pitch);
+          if (this.instruments.get(id) === created) created.warm(pitches);
+        }, 0);
+      }
+    }
+  }
+
+  /** Render the samples a project's notes need ahead of time (export, first play). */
+  warmInstruments(): void {
+    for (const ch of this.project.channels) {
+      const inst = this.instruments.get(ch.id);
+      if (!(inst instanceof MultiSampler)) continue;
+      const pitches = new Set<number>();
+      for (const pat of this.project.patterns) for (const n of pat.notes[ch.id] ?? []) pitches.add(n.pitch);
+      inst.warm(pitches);
+    }
+  }
+
+  /** Which channel your keyboard plays (an instrument channel id, or `drums:<pad>`). */
+  setLiveChannel(key: string): void {
+    if (key === this.liveKey) return;
+    this.releaseLive();
+    this.liveKey = key;
+  }
+
+  private get liveInstrument(): Instrument | undefined {
+    return this.instruments.get(this.liveKey)
+      ?? this.instruments.get(this.project.channels.find(isInstrument)?.id ?? '');
+  }
+
+  private releaseLive(): void {
+    const t = this.ctx.currentTime;
+    for (const inst of this.instruments.values()) for (const n of inst.activeNotes) inst.noteOff(n, t);
+    for (const stop of this.livePads.values()) stop(t);
+    this.livePads.clear();
   }
 
   // ---------- transport ----------
@@ -151,7 +228,7 @@ export class Engine {
     for (const id of this.pending) clearTimeout(id);
     this.pending.clear();
     this.drums.stopAll();
-    this.synth.stopScheduled();
+    for (const inst of this.instruments.values()) inst.stopScheduled();
     if (this.midiClock.enabled) this.midiOut?.([0xfc], this.ctx.currentTime); // Stop
     this.stoppedTick = this.playStartTick;
     this.emit({ type: 'transport', playing: false });
@@ -167,7 +244,8 @@ export class Engine {
     const t = Math.max(0, Math.round(tick));
     if (this.isPlaying) {
       this.playStartTick = t;
-      this.synth.stopScheduled();
+      for (const inst of this.instruments.values()) inst.stopScheduled();
+      this.drums.stopAll();
       this.scheduler.start(t, this.ctx.currentTime + 0.03);
     } else {
       this.stoppedTick = t;
@@ -216,25 +294,45 @@ export class Engine {
 
   noteOn(note: number, velocity = 0.8): void {
     this.resume();
-    this.synth.noteOn(note, velocity, this.ctx.currentTime);
-    this.emit({ type: 'notes', notes: this.synth.activeNotes });
+    const t = this.ctx.currentTime;
+    const pad = padOfKey(this.liveKey);
+    if (pad !== null) {
+      this.livePads.get(note)?.(t);
+      const stop = this.drums.trigger(pad, velocity, t, { pitch: note, end: Infinity });
+      if (stop) this.livePads.set(note, stop);
+      this.emit({ type: 'notes', notes: [...this.livePads.keys()] });
+      return;
+    }
+    const inst = this.liveInstrument;
+    inst?.noteOn(note, velocity, t);
+    this.emit({ type: 'notes', notes: inst?.activeNotes ?? [] });
   }
 
   noteOff(note: number): void {
-    this.synth.noteOff(note, this.ctx.currentTime);
-    this.emit({ type: 'notes', notes: this.synth.activeNotes });
+    const t = this.ctx.currentTime;
+    const stop = this.livePads.get(note);
+    if (stop) {
+      stop(t);
+      this.livePads.delete(note);
+      this.emit({ type: 'notes', notes: [...this.livePads.keys()] });
+      return;
+    }
+    // Release the note on every instrument: the selection may have changed while it was held.
+    for (const inst of this.instruments.values()) inst.noteOff(note, t);
+    this.emit({ type: 'notes', notes: this.liveInstrument?.activeNotes ?? [] });
   }
 
   pitchBend(value: number): void {
-    this.synth.setPitchBend(value);
+    this.liveInstrument?.setPitchBend(value);
   }
 
   modulation(value: number): void {
-    this.synth.setModulation(value);
+    this.liveInstrument?.setModulation(value);
   }
 
   panic(): void {
-    this.synth.allNotesOff();
+    for (const inst of this.instruments.values()) inst.allNotesOff();
+    this.livePads.clear();
     this.drums.stopAll();
     this.emit({ type: 'notes', notes: [] });
   }
@@ -262,6 +360,17 @@ export class Engine {
       synth.noteOn(n, 0.8, t + d);
       synth.noteOff(n, t + d + hold);
     }
+    synth.dispose(t + 0.4 + hold + params.release * 2);
+  }
+
+  /** Hear a built-in instrument: a short chord on a throwaway sampler. */
+  previewInstrument(instrumentId: string, params: SampledParams = defaultSampled()): void {
+    this.resume();
+    const inst = new MultiSampler(this.ctx, this.previewOut, instrumentId, params);
+    const t = this.ctx.currentTime + 0.03;
+    const low = instrumentId === 'bass-guitar';
+    const notes = low ? [36, 43, 48] : [60, 64, 67, 72];
+    notes.forEach((n, i) => inst.playNote(n, 0.75, t + i * 0.09, t + 1.4));
   }
 
   // ---------- information ----------
@@ -313,9 +422,12 @@ export class Engine {
       src.buffer = accent ? this.clicks.accent : this.clicks.normal;
       src.connect(this.clickOut);
       src.start(time);
-    } else if (ev.source === 'synth') {
+    } else if (ev.source === 'notes') {
       const n = ev.data as SynthNote;
-      this.synth.playNote(n.pitch, n.velocity, time, time + n.length * secondsPerTick(this.project.tempo));
+      const end = time + n.length * secondsPerTick(this.project.tempo);
+      const pad = padOfKey(n.key);
+      if (pad !== null) this.drums.trigger(pad, n.velocity, time, { pitch: n.pitch, end });
+      else this.instruments.get(n.key)?.playNote(n.pitch, n.velocity, time, end);
     } else if (ev.source === 'midiclock') {
       this.midiOut?.([0xf8], time);
     } else if (ev.source === 'drums') {

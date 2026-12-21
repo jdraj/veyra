@@ -1,0 +1,218 @@
+{
+  "id": "veyra-essentials",
+  "name": "Veyra Essentials",
+  "version": 1,
+  "license": "Synthesised by Veyra, free to use",
+  "sounds": [
+    {
+      "id": "ess-kick-punch",
+      "name": "Punch Kick",
+      "file": "ess-kick-punch.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-kick-deep",
+      "name": "Deep Kick",
+      "file": "ess-kick-deep.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-kick-hard",
+      "name": "Hard Kick",
+      "file": "ess-kick-hard.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-kick-trap",
+      "name": "Trap Kick",
+      "file": "ess-kick-trap.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-kick-dusty",
+      "name": "Dusty Kick",
+      "file": "ess-kick-dusty.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-kick-house",
+      "name": "House Kick",
+      "file": "ess-kick-house.wav",
+      "category": "Kicks"
+    },
+    {
+      "id": "ess-snare-tight",
+      "name": "Tight Snare",
+      "file": "ess-snare-tight.wav",
+      "category": "Snares"
+    },
+    {
+      "id": "ess-snare-fat",
+      "name": "Fat Snare",
+      "file": "ess-snare-fat.wav",
+      "category": "Snares"
+    },
+    {
+      "id": "ess-snare-trap",
+      "name": "Trap Snare",
+      "file": "ess-snare-trap.wav",
+      "category": "Snares"
+    },
+    {
+      "id": "ess-snare-lofi",
+      "name": "Lo-fi Snare",
+      "file": "ess-snare-lofi.wav",
+      "category": "Snares"
+    },
+    {
+      "id": "ess-snare-rim",
+      "name": "Rim Snare",
+      "file": "ess-snare-rim.wav",
+      "category": "Snares"
+    },
+    {
+      "id": "ess-clap-wide",
+      "name": "Wide Clap",
+      "file": "ess-clap-wide.wav",
+      "category": "Claps"
+    },
+    {
+      "id": "ess-clap-tight",
+      "name": "Tight Clap",
+      "file": "ess-clap-tight.wav",
+      "category": "Claps"
+    },
+    {
+      "id": "ess-snap-finger",
+      "name": "Finger Snap",
+      "file": "ess-snap-finger.wav",
+      "category": "Claps"
+    },
+    {
+      "id": "ess-hat-tight",
+      "name": "Tight Hat",
+      "file": "ess-hat-tight.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-hat-trap",
+      "name": "Trap Hat",
+      "file": "ess-hat-trap.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-hat-crisp",
+      "name": "Crisp Hat",
+      "file": "ess-hat-crisp.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-hat-dusty",
+      "name": "Dusty Hat",
+      "file": "ess-hat-dusty.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-hat-pedal",
+      "name": "Pedal Hat",
+      "file": "ess-hat-pedal.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-hat-open-short",
+      "name": "Short Open Hat",
+      "file": "ess-hat-open-short.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-ride",
+      "name": "Ride",
+      "file": "ess-ride.wav",
+      "category": "Hats"
+    },
+    {
+      "id": "ess-808-long",
+      "name": "808 Long (C)",
+      "file": "ess-808-long.wav",
+      "category": "808s"
+    },
+    {
+      "id": "ess-808-dist",
+      "name": "808 Distorted (C)",
+      "file": "ess-808-dist.wav",
+      "category": "808s"
+    },
+    {
+      "id": "ess-808-punch",
+      "name": "808 Punchy (C)",
+      "file": "ess-808-punch.wav",
+      "category": "808s"
+    },
+    {
+      "id": "ess-808-sub",
+      "name": "Sub 808 (C)",
+      "file": "ess-808-sub.wav",
+      "category": "808s"
+    },
+    {
+      "id": "ess-tamb",
+      "name": "Tambourine",
+      "file": "ess-tamb.wav",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-woodblock",
+      "name": "Wood Block",
+      "file": "ess-woodblock.wav",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-perc-tick",
+      "name": "Perc Tick",
+      "file": "ess-perc-tick.wav",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-bongo",
+      "name": "Bongo",
+      "file": "ess-bongo.wav",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-clave",
+      "name": "Clave",
+      "file": "ess-clave.wav",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-riser",
+      "name": "Noise Riser",
+      "file": "ess-riser.wav",
+      "category": "FX"
+    },
+    {
+      "id": "ess-impact",
+      "name": "Impact",
+      "file": "ess-impact.wav",
+      "category": "FX"
+    },
+    {
+      "id": "ess-sub-drop",
+      "name": "Sub Drop",
+      "file": "ess-sub-drop.wav",
+      "category": "FX"
+    },
+    {
+      "id": "ess-reverse-cymbal",
+      "name": "Reverse Cymbal",
+      "file": "ess-reverse-cymbal.wav",
+      "category": "FX"
+    },
+    {
+      "id": "ess-vinyl-stop",
+      "name": "Laser",
+      "file": "ess-vinyl-stop.wav",
+      "category": "FX"
+    }
+  ]
+}

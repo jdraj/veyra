@@ -1,21 +1,92 @@
 import { useCallback, useRef, useState } from 'react';
 import type { EngineEvent } from '../../engine/engine';
 import { noteName } from '../../midi/messages';
-import type { Channel, DrumChannel, OscWave, SynthChannel } from '../../project/model';
+import { isInstrument, type Channel, type DrumChannel, type InstrumentChannel, type OscWave, type SampledChannel, type SynthChannel } from '../../project/model';
+import { findTonal, TONAL_INSTRUMENTS } from '../../engine/instruments/tonal';
+import { selectChannel } from '../channels';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
-import { engine, hitPad, kit, noteOffLive, noteOnLive, update, useEngineEvent, useProject } from '../state';
-import { openPadMenu, padDropHandlers } from '../actions';
+import { engine, hitPad, kit, noteOffLive, noteOnLive, update, useActiveKey, useEngineEvent, useProject } from '../state';
+import { openPadMenu, usePadDrop } from '../actions';
 import { useLibrary } from '../library';
 
 export function InstrumentsPanel() {
   const project = useProject();
+  const key = useActiveKey();
   const drums = project.channels.find((c): c is DrumChannel => c.kind === 'drums');
-  const synth = project.channels.find((c): c is SynthChannel => c.kind === 'synth');
+  const instruments = project.channels.filter(isInstrument);
+  // The selected channel's settings; with a drum pad selected, the first instrument.
+  const sel = instruments.find((c) => c.id === key) ?? instruments[0];
   return (
     <div className="instruments">
       {drums && <DrumCard ch={drums} />}
-      {synth && <SynthCard ch={synth} />}
+      {sel?.kind === 'synth' && <SynthCard ch={sel} others={instruments} />}
+      {sel?.kind === 'sampled' && <SampledCard ch={sel} others={instruments} />}
+      {!sel && (
+        <section className="card empty-card">
+          <p className="hint">No instrument channels. Add one from the channel rack, or drag a preset in from the browser.</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Pick which instrument channel the card shows (and your keyboard plays). */
+function ChannelPicker({ ch, others }: { ch: InstrumentChannel; others: InstrumentChannel[] }) {
+  if (others.length < 2) return <span className="name">{ch.name}</span>;
+  return (
+    <select className="name-select" aria-label="Instrument channel" value={ch.id} onChange={(e) => selectChannel(e.target.value)}>
+      {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>
+  );
+}
+
+function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentChannel[] }) {
+  const [octave, setOctave] = useState(ch.instrumentId === 'bass-guitar' || ch.instrumentId.startsWith('808') ? 2 : 4);
+  const [active, setActive] = useState<number[]>([]);
+  const onEvent = useCallback((e: EngineEvent) => { if (e.type === 'notes') setActive(e.notes); }, []);
+  useEngineEvent(onEvent);
+  const id = ch.id;
+  return (
+    <section className="card" aria-label="Instrument">
+      <div className="card-head">
+        <ChannelPicker ch={ch} others={others} />
+        <span className="sub">{findTonal(ch.instrumentId).name}</span>
+        <div className="tools">
+          <select
+            aria-label="Instrument"
+            value={ch.instrumentId}
+            onChange={(e) => update('Change instrument', (p) => {
+              const c = p.channels.find((x) => x.id === id);
+              if (c?.kind === 'sampled') c.instrumentId = e.target.value;
+            })}
+          >
+            {TONAL_INSTRUMENTS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="row" style={{ gap: 2 }}>
+            <Knob target={`inst:${id}.attack`} label="Attack" />
+            <Knob target={`inst:${id}.release`} label="Release" />
+            <Knob target={`inst:${id}.tone`} label="Tone" />
+          </div>
+          <OctaveKeys octave={octave} setOctave={setOctave} active={active} />
+        </div>
+        <ChannelControls ch={ch} />
+      </div>
+    </section>
+  );
+}
+
+function OctaveKeys({ octave, setOctave, active }: { octave: number; setOctave: (f: (o: number) => number) => void; active: number[] }) {
+  return (
+    <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+      <button className="btn small" onClick={() => setOctave((o) => Math.max(1, o - 1))} aria-label="Octave down">-</button>
+      <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 52, textAlign: 'center' }}>{noteName(octave * 12 + 12)}</span>
+      <button className="btn small" onClick={() => setOctave((o) => Math.min(7, o + 1))} aria-label="Octave up">+</button>
+      <Keyboard first={octave * 12 + 12} octaves={2} active={active} />
     </div>
   );
 }
@@ -56,29 +127,7 @@ function DrumCard({ ch }: { ch: DrumChannel }) {
   useEngineEvent(onEvent);
 
   useLibrary();
-  const [dropOn, setDropOn] = useState<number | null>(null);
-  const pad = (i: number) => {
-    const sound = kit?.sounds.get(ch.pads[i].soundId);
-    return (
-      <button
-        key={i}
-        className={`pad${hits[i] ? ' hit' : ''}${dropOn === i ? ' drop' : ''}${sound ? '' : ' missing'}`}
-        data-testid={`pad-${i + 1}`}
-        onContextMenu={(e) => openPadMenu(e, i)}
-        {...padDropHandlers(i, (v) => setDropOn(v ? i : null))}
-        onPointerDown={(e) => {
-          // Lower on the pad = softer, like a real pad.
-          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          const vel = 0.45 + 0.55 * (1 - (e.clientY - r.top) / r.height);
-          hitPad(i, vel);
-        }}
-        title={`Pad ${i + 1}: ${sound?.name ?? 'missing sample'}. Click to play (higher = louder). Right-click or drop a file to load a sample.`}
-      >
-        <span className="num">{i + 1}</span>
-        <span>{sound?.name ?? 'Missing'}</span>
-      </button>
-    );
-  };
+  const pad = (i: number) => <PadButton key={i} i={i} ch={ch} hit={!!hits[i]} />;
 
   return (
     <section className="card" aria-label="Drums">
@@ -101,11 +150,34 @@ function DrumCard({ ch }: { ch: DrumChannel }) {
   );
 }
 
+function PadButton({ i, ch, hit }: { i: number; ch: DrumChannel; hit: boolean }) {
+  const sound = kit?.sounds.get(ch.pads[i].soundId);
+  const { over, props } = usePadDrop(i);
+  return (
+    <button
+      className={`pad${hit ? ' hit' : ''}${over ? ' drop' : ''}${sound ? '' : ' missing'}`}
+      data-testid={`pad-${i + 1}`}
+      onContextMenu={(e) => openPadMenu(e, i)}
+      {...props}
+      onPointerDown={(e) => {
+        // Lower on the pad = softer, like a real pad.
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        const vel = 0.45 + 0.55 * (1 - (e.clientY - r.top) / r.height);
+        hitPad(i, vel);
+      }}
+      title={`Pad ${i + 1}: ${sound?.name ?? 'missing sample'}. Click to play (higher = louder). Right-click or drop a sound to change it.`}
+    >
+      <span className="num">{i + 1}</span>
+      <span>{sound?.name ?? 'Missing'}</span>
+    </button>
+  );
+}
+
 const WAVES: { id: OscWave; label: string }[] = [
   { id: 'sawtooth', label: 'Saw' }, { id: 'square', label: 'Square' }, { id: 'triangle', label: 'Tri' }, { id: 'sine', label: 'Sine' },
 ];
 
-function SynthCard({ ch }: { ch: SynthChannel }) {
+function SynthCard({ ch, others }: { ch: SynthChannel; others: InstrumentChannel[] }) {
   const [octave, setOctave] = useState(4);
   const [active, setActive] = useState<number[]>([]);
   const onEvent = useCallback((e: EngineEvent) => { if (e.type === 'notes') setActive(e.notes); }, []);
@@ -114,7 +186,7 @@ function SynthCard({ ch }: { ch: SynthChannel }) {
   return (
     <section className="card" aria-label="Synth">
       <div className="card-head">
-        <span className="name">{ch.name}</span>
+        <ChannelPicker ch={ch} others={others} />
         <span className="sub">{ch.presetName ?? 'Init'}</span>
         <div className="tools">
           <div className="seg" role="group" aria-label="Waveform">
@@ -143,13 +215,10 @@ function SynthCard({ ch }: { ch: SynthChannel }) {
             <Knob target={`synth:${id}.decay`} label="Decay" />
             <Knob target={`synth:${id}.sustain`} label="Sustain" />
             <Knob target={`synth:${id}.release`} label="Release" />
+            <Knob target={`synth:${id}.lfoRate`} label="LFO rate" />
+            <Knob target={`synth:${id}.lfoDepth`} label="LFO amt" />
           </div>
-          <div className="row" style={{ alignItems: 'center', gap: 8 }}>
-            <button className="btn small" onClick={() => setOctave((o) => Math.max(1, o - 1))} aria-label="Octave down">-</button>
-            <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 52, textAlign: 'center' }}>{noteName(octave * 12 + 12)}</span>
-            <button className="btn small" onClick={() => setOctave((o) => Math.min(7, o + 1))} aria-label="Octave up">+</button>
-            <Keyboard first={octave * 12 + 12} octaves={2} active={active} />
-          </div>
+          <OctaveKeys octave={octave} setOctave={setOctave} active={active} />
         </div>
         <ChannelControls ch={ch} />
       </div>

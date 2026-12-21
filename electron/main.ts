@@ -42,6 +42,8 @@ function createWindow(): void {
       backgroundThrottling: false,
     },
   });
+  // Veyra draws its own menu bar (File, Edit, View, Help) inside the window.
+  win.removeMenu();
 
   win.on('close', (e) => {
     if (!dirty || !win) return;
@@ -105,7 +107,9 @@ app.whenReady().then(() => {
     const res = await dialog.showSaveDialog(win!, {
       title: 'Export audio',
       defaultPath: path.join(app.getPath('music'), suggestedName),
-      filters: [{ name: 'WAV audio', extensions: ['wav'] }],
+      filters: suggestedName.toLowerCase().endsWith('.mp3')
+        ? [{ name: 'MP3 audio', extensions: ['mp3'] }]
+        : [{ name: 'WAV audio', extensions: ['wav'] }],
     });
     if (res.canceled || !res.filePath) return null;
     await writeFile(res.filePath, Buffer.from(data));

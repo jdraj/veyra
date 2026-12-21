@@ -1,9 +1,10 @@
 import type { SynthParams } from '../project/model';
-import type { BeatSetPack, PresetCategory, SynthPreset, SynthPresetPack } from './types';
+import type { BeatSetPack, InstrumentPreset, PresetCategory, SynthPreset, SynthPresetPack } from './types';
 
-const preset = (id: string, name: string, category: PresetCategory, p: SynthParams): SynthPreset => ({ id, name, category, params: p });
-const P = (wave: SynthParams['wave'], cutoff: number, resonance: number, envAmount: number, attack: number, decay: number, sustain: number, release: number, detune: number): SynthParams =>
-  ({ wave, cutoff, resonance, envAmount, attack, decay, sustain, release, detune });
+const preset = (id: string, name: string, category: PresetCategory, p: SynthParams, reverb?: number): SynthPreset =>
+  (reverb === undefined ? { id, name, category, params: p } : { id, name, category, params: p, reverb });
+const P = (wave: SynthParams['wave'], cutoff: number, resonance: number, envAmount: number, attack: number, decay: number, sustain: number, release: number, detune: number, lfoRate = 0.5, lfoDepth = 0): SynthParams =>
+  ({ wave, cutoff, resonance, envAmount, attack, decay, sustain, release, detune, lfoRate, lfoDepth });
 
 export const STARTER_SYNTHS: SynthPresetPack = {
   id: 'veyra-starter-synths',
@@ -28,6 +29,36 @@ export const STARTER_SYNTHS: SynthPresetPack = {
     preset('organ', 'Organ', 'Keys', P('sine', 6000, 0.7, 0, 0.01, 0.1, 1, 0.08, 12)),
   ],
 };
+
+/** Slow, wide, moving sounds for ambient and electronic music. They start with reverb on. */
+export const ATMOSPHERE_SYNTHS: SynthPresetPack = {
+  id: 'veyra-atmosphere',
+  name: 'Veyra Atmosphere',
+  kind: 'synth-presets',
+  presets: [
+    preset('nebula-pad', 'Nebula Pad', 'Atmosphere', P('sawtooth', 900, 2, 0.2, 1.6, 2.5, 0.85, 3.5, 32, 0.12, 0.45), 0.55),
+    preset('drift-pad', 'Drift Pad', 'Atmosphere', P('square', 700, 3, 0.15, 1.2, 2, 0.8, 3, 26, 0.2, 0.35), 0.5),
+    preset('shimmer', 'Shimmer', 'Atmosphere', P('triangle', 6000, 1.5, 0.3, 0.9, 1.5, 0.7, 4, 14, 5.5, 0.12), 0.65),
+    preset('night-swell', 'Night Swell', 'Atmosphere', P('sawtooth', 450, 6, 0.55, 2.5, 3, 0.9, 3, 20, 0.08, 0.3), 0.5),
+    preset('frozen-air', 'Frozen Air', 'Atmosphere', P('sine', 3000, 0.7, 0, 1.8, 2, 1, 4, 40, 0.3, 0.1), 0.7),
+    preset('analog-strings', 'Analog Strings', 'Atmosphere', P('sawtooth', 2600, 0.8, 0.1, 0.5, 1, 0.85, 1.6, 24, 4.8, 0.05), 0.4),
+    preset('pulse-arp', 'Pulse Arp', 'Atmosphere', P('square', 1400, 7, 0.75, 0.002, 0.25, 0.1, 0.5, 9, 0.15, 0.4), 0.35),
+    preset('dream-lead', 'Dream Lead', 'Atmosphere', P('triangle', 3200, 2, 0.25, 0.08, 0.6, 0.8, 1.2, 18, 5, 0.08), 0.45),
+  ],
+};
+
+/** Built-in sampled instruments, with a few shapes of each. */
+export const INSTRUMENTS: InstrumentPreset[] = [
+  { id: 'grand-piano', name: 'Grand Piano', category: 'Piano', instrumentId: 'piano', params: { attack: 0.002, release: 0.5, tone: 18000 }, reverb: 0.15 },
+  { id: 'soft-piano', name: 'Soft Piano', category: 'Piano', instrumentId: 'piano', params: { attack: 0.01, release: 0.9, tone: 3200 }, reverb: 0.3 },
+  { id: 'electric-piano', name: 'Electric Piano', category: 'Piano', instrumentId: 'epiano', params: { attack: 0.002, release: 0.5, tone: 12000 }, reverb: 0.15 },
+  { id: 'clean-guitar', name: 'Clean Guitar', category: 'Guitar', instrumentId: 'guitar-clean', params: { attack: 0.002, release: 0.4, tone: 14000 }, reverb: 0.2 },
+  { id: 'driven-guitar', name: 'Driven Guitar', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.002, release: 0.3, tone: 12000 }, reverb: 0.15 },
+  { id: 'dark-drive', name: 'Dark Drive', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.004, release: 0.4, tone: 2400 }, reverb: 0.2 },
+  { id: 'bass-guitar', name: 'Bass Guitar', category: 'Bass', instrumentId: 'bass-guitar', params: { attack: 0.002, release: 0.2, tone: 9000 }, reverb: 0 },
+  { id: '808-bass', name: '808 Bass', category: '808', instrumentId: '808', params: { attack: 0.001, release: 0.12, tone: 20000 }, reverb: 0 },
+  { id: '808-dist', name: '808 Distorted', category: '808', instrumentId: '808-dist', params: { attack: 0.001, release: 0.12, tone: 9000 }, reverb: 0 },
+];
 
 export const STARTER_BEATS: BeatSetPack = {
   id: 'veyra-starter-beats',
@@ -80,6 +111,39 @@ export const STARTER_BEATS: BeatSetPack = {
     {
       id: 'pop-rock', name: 'Straight Rock', genre: 'Pop / Rock', tempo: 120, swing: 50, steps: 16,
       rows: { kick: 'x-------x-x-----', snare: '----X-------X---', 'hat-closed': 'x-x-x-x-x-x-x-x-', crash: 'x---------------' },
+    },
+  ],
+};
+
+/** More grooves, using the starter kit's sounds. */
+export const MORE_BEATS: BeatSetPack = {
+  id: 'veyra-more-beats',
+  name: 'Veyra More Beats',
+  kind: 'beat-sets',
+  beats: [
+    {
+      id: 'jersey-club', name: 'Jersey Club', genre: 'Jersey club', tempo: 140, swing: 50, steps: 16,
+      rows: { kick: 'x--x--x---x-x---', clap: '----x-------x---', 'hat-closed': 'x-x-x-x-x-x-x-x-', snap: '------x-------x-' },
+    },
+    {
+      id: 'uk-garage', name: '2-Step Garage', genre: 'UK garage', tempo: 132, swing: 60, steps: 16,
+      rows: { kick: 'x------x--x-----', snare: '----x-------x---', 'hat-closed': '--x---x---x---xx', shaker: 'o-o-o-o-o-o-o-o-' },
+    },
+    {
+      id: 'phonk', name: 'Phonk Drift', genre: 'Phonk', tempo: 130, swing: 50, steps: 16,
+      rows: { kick: 'x-----x-x-------', clap: '----x-------x---', 'hat-closed': 'xxxxxxxxxxxxxxxx', cowbell: 'x--x--x---x--x--' },
+    },
+    {
+      id: 'dnb', name: 'Two-Step DnB', genre: 'Drum & bass', tempo: 172, swing: 50, steps: 16,
+      rows: { kick: 'x---------x-----', snare: '----X-------X---', 'hat-closed': 'x-x-x-x-x-x-x-x-', 'hat-open': '--------------x-' },
+    },
+    {
+      id: 'dancehall', name: 'Dancehall Riddim', genre: 'Dancehall', tempo: 100, swing: 50, steps: 16,
+      rows: { kick: 'x--x--x-x--x--x-', rim: '---x--x----x--x-', 'hat-closed': 'x-x-x-x-x-x-x-x-' },
+    },
+    {
+      id: 'four-floor-tech', name: 'Techno Floor', genre: 'Techno', tempo: 128, swing: 50, steps: 16,
+      rows: { kick: 'x---x---x---x---', 'hat-open': '--x---x---x---x-', 'hat-closed': 'oxooxoooxooxoxoo', clap: '----x-------x---' },
     },
   ],
 };

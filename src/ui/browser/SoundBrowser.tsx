@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
-import { STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
-import type { PresetCategory } from '../../packs/types';
-import { STARTER_PAD_ORDER } from '../../project/model';
-import { addBeatSet, deleteSample, importSamples, loadSynthPreset, pickAudioFiles, SOUND_MIME } from '../actions';
-import { Icon } from '../components/icons';
+import { ATMOSPHERE_SYNTHS, INSTRUMENTS, MORE_BEATS, STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
+import { STARTER_SETS } from '../../packs/sets';
+import type { InstrumentPreset, PresetCategory, SynthPreset } from '../../packs/types';
+import { ESSENTIALS_KIT_ID, STARTER_KIT_ID, STARTER_PAD_ORDER } from '../../project/model';
+import { addBeatSet, deleteSample, importSamples, pickAudioFiles } from '../actions';
+import { addInstrument, addStarterSet, loadSynthPreset } from '../channels';
+import { beginDrag, type DragPayload } from '../components/drag';
+import { Glyph, Icon, type IconName } from '../components/icons';
 import { openMenu } from '../components/ContextMenu';
 import { AUDIO_ACCEPT, useLibrary, type UserSample } from '../library';
 import { engine, kit, useSession } from '../state';
 
 /**
  * The browser: every pack grouped into collapsible sections, with search.
- * Sounds and presets preview on click; presets load with their Load button
- * or a double-click; beat sets are added as a new pattern.
+ * Sounds, instruments and presets preview on click; presets load with their
+ * Load button or a double-click; beat sets and starter sets are added as a
+ * new pattern. Anything can be dragged to where it is used.
  */
 
 interface Item {
@@ -23,29 +27,117 @@ interface Item {
   onClick: () => void;
   onDoubleClick?: () => void;
   action?: { label: string; run: () => void };
-  /** A sound id that can be dragged onto a pad or a channel rack row. */
-  drag?: string;
+  /** What dragging this item carries (onto pads, the channel rack or the timeline). */
+  drag?: DragPayload;
   menu?: (e: React.MouseEvent) => void;
 }
-interface Group { key: string; label: string; children?: Group[]; items?: Item[]; tools?: React.ReactNode; empty?: string }
+interface Group { key: string; label: string; icon?: IconName; children?: Group[]; items?: Item[]; tools?: React.ReactNode; empty?: string }
 
-const OPEN_KEY = 'veyra.browser.open.v1';
+const OPEN_KEY = 'veyra.browser.open.v2';
 function loadOpen(): Set<string> {
   try {
     const raw = localStorage.getItem(OPEN_KEY);
     if (raw) return new Set(JSON.parse(raw) as string[]);
   } catch { /* ignore */ }
-  return new Set(['mine', 'kits', 'kits/veyra-starter', 'synths', 'synths/veyra-starter-synths', 'beats', 'beats/veyra-starter-beats']);
+  return new Set(['sets', 'instruments', 'drums', 'mine']);
 }
 
+const CATEGORY_ICONS: Record<string, IconName> = {
+  Kicks: 'kick', Snares: 'snare', Claps: 'clap', Hats: 'hat', '808s': 'bass', Percussion: 'perc', FX: 'fx',
+  Bass: 'bass', Lead: 'wave', Pad: 'cloud', Pluck: 'note', Keys: 'keys', Atmosphere: 'cloud',
+  Piano: 'piano', Guitar: 'guitar', '808': 'bass',
+};
+const DRUM_CATEGORIES = ['Kicks', 'Snares', 'Claps', 'Hats', '808s', 'Percussion', 'FX'];
 const CATEGORY_ORDER: PresetCategory[] = ['Bass', 'Lead', 'Pad', 'Pluck', 'Keys'];
+const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar', 'Bass', '808'];
+
+function soundItem(id: string, name: string, meta?: string, extra = ''): Item {
+  return {
+    key: `sound/${id}`, label: name, meta,
+    search: `${name} ${extra} drum sound`, title: `Click to hear ${name}. Drag it onto a pad or a channel rack row to use it.`,
+    onClick: () => engine?.previewSound(id),
+    drag: { kind: 'sound', soundId: id },
+  };
+}
+
+function presetItems(presets: SynthPreset[], packName: string): Item[] {
+  return presets.map((p) => ({
+    key: `preset/${p.id}`, label: p.name, search: `${p.name} ${p.category} ${packName} synth preset`,
+    title: `Click to hear ${p.name}. Double-click or Load: use it on the selected synth (or as a new channel). Drag it onto the channel rack for a new channel.`,
+    onClick: () => engine?.previewPreset(p.params),
+    onDoubleClick: () => loadSynthPreset(p),
+    action: { label: 'Load', run: () => loadSynthPreset(p) },
+    drag: { kind: 'synth-preset', preset: p },
+  }));
+}
 
 function buildTree(library: UserSample[]): Group[] {
-  const sounds = kit ? [...kit.sounds.values()].filter((s) => !s.id.startsWith('user:')).sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id)) : [];
-  const kitName = kit?.manifest.name ?? 'Veyra Starter Kit';
+  const all = kit ? [...kit.sounds.values()] : [];
+  const starter = all.filter((s) => s.kitId === STARTER_KIT_ID).sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id));
+  const essentials = all.filter((s) => s.kitId === ESSENTIALS_KIT_ID);
+  const starterName = kit?.manifest.name ?? 'Veyra Starter Kit';
   return [
     {
-      key: 'mine', label: 'My samples',
+      key: 'sets', label: 'Starter sets', icon: 'sparkle',
+      items: STARTER_SETS.map((st) => ({
+        key: `set/${st.id}`, label: st.name, meta: `${st.tempo} BPM`,
+        search: `${st.name} ${st.genre} starter set song idea ${st.description}`,
+        title: `${st.genre}. ${st.description} Click (or drag onto the timeline) to add it: its instruments become channels and it gets its own pattern.`,
+        onClick: () => addStarterSet(st),
+        drag: { kind: 'set', set: st },
+      })),
+    },
+    {
+      key: 'instruments', label: 'Instruments', icon: 'keys',
+      children: INSTRUMENT_CATEGORIES.map((cat) => ({
+        key: `instruments/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
+        items: INSTRUMENTS.filter((i) => i.category === cat).map((i) => ({
+          key: `inst/${i.id}`, label: i.name, search: `${i.name} ${cat} instrument sampled`,
+          title: `Click to hear ${i.name}. Double-click, Add, or drag it onto the channel rack to add it as a channel.`,
+          onClick: () => engine?.previewInstrument(i.instrumentId, i.params),
+          onDoubleClick: () => addInstrument(i.instrumentId, i.name, i.params, i.reverb),
+          action: { label: 'Add', run: () => addInstrument(i.instrumentId, i.name, i.params, i.reverb) },
+          drag: { kind: 'instrument', preset: i },
+        })),
+      })),
+    },
+    {
+      key: 'synths', label: 'Synth presets', icon: 'wave',
+      children: [
+        ...CATEGORY_ORDER.map((cat) => ({
+          key: `synths/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
+          items: presetItems(STARTER_SYNTHS.presets.filter((p) => p.category === cat), STARTER_SYNTHS.name),
+        })),
+        { key: 'synths/Atmosphere', label: 'Atmosphere', icon: 'cloud' as IconName, items: presetItems(ATMOSPHERE_SYNTHS.presets, ATMOSPHERE_SYNTHS.name) },
+      ],
+    },
+    {
+      key: 'drums', label: 'Drum sounds', icon: 'kick',
+      children: [
+        ...DRUM_CATEGORIES.map((cat) => ({
+          key: `drums/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
+          items: essentials.filter((s) => s.category === cat).map((s) => soundItem(s.id, s.name, undefined, `${cat} essentials`)),
+        })).filter((g) => g.items.length),
+        {
+          key: 'drums/starter', label: starterName, icon: 'folder' as IconName,
+          items: starter.map((s) => {
+            const pad = STARTER_PAD_ORDER.indexOf(s.id);
+            return soundItem(s.id, s.name, pad >= 0 ? `Pad ${pad + 1}` : undefined, starterName);
+          }),
+        },
+      ],
+    },
+    {
+      key: 'beats', label: 'Beat sets', icon: 'grid',
+      items: [...STARTER_BEATS.beats, ...MORE_BEATS.beats].map((b) => ({
+        key: `beat/${b.id}`, label: b.name, meta: `${b.tempo} BPM`, search: `${b.name} ${b.genre} beat pattern drums`,
+        title: `${b.genre}, ${b.steps} steps, made at ${b.tempo} BPM. Click (or drag onto the timeline) to add it as a new pattern.`,
+        onClick: () => addBeatSet(b),
+        drag: { kind: 'beat', beat: b },
+      })),
+    },
+    {
+      key: 'mine', label: 'My samples', icon: 'user',
       empty: 'Import your own WAV, MP3, OGG or FLAC files, or drop them here. Then drag one onto a pad or a channel rack row.',
       tools: (
         <button className="btn small" data-testid="import-samples" onClick={() => { void pickAudioFiles(AUDIO_ACCEPT, true).then((f) => importSamples(f)); }}>Import samples...</button>
@@ -54,57 +146,17 @@ function buildTree(library: UserSample[]): Group[] {
         key: `sample/${u.id}`, label: u.name, meta: `${Math.max(1, Math.round(u.bytes / 1024))} KB`,
         search: `${u.name} my samples user`, title: `Preview ${u.name}. Drag it onto a pad or a channel rack row to use it.`,
         onClick: () => engine?.previewSound(u.id),
-        drag: u.id,
+        drag: { kind: 'sound', soundId: u.id },
         menu: (e: React.MouseEvent) => {
           e.preventDefault();
           openMenu(e.clientX, e.clientY, [{ label: 'Remove from library', action: () => { void deleteSample(u.id); } }], u.name);
         },
       })),
     },
-    {
-      key: 'kits', label: 'Drum kits',
-      children: [{
-        key: 'kits/veyra-starter', label: kitName,
-        items: sounds.map((s) => {
-          const pad = STARTER_PAD_ORDER.indexOf(s.id);
-          return {
-            key: `sound/${s.id}`, label: s.name, meta: pad >= 0 ? `Pad ${pad + 1}` : undefined,
-            search: `${s.name} ${kitName} drum`, title: `Preview ${s.name}. Drag it onto a pad to swap sounds.`,
-            onClick: () => engine?.previewSound(s.id),
-            drag: s.id,
-          };
-        }),
-      }],
-    },
-    {
-      key: 'synths', label: 'Synth presets',
-      children: [{
-        key: `synths/${STARTER_SYNTHS.id}`, label: STARTER_SYNTHS.name,
-        children: CATEGORY_ORDER.map((cat) => ({
-          key: `synths/${STARTER_SYNTHS.id}/${cat}`, label: cat,
-          items: STARTER_SYNTHS.presets.filter((p) => p.category === cat).map((p) => ({
-            key: `preset/${p.id}`, label: p.name, search: `${p.name} ${p.category} ${STARTER_SYNTHS.name} synth preset`,
-            title: `Click to hear ${p.name}. Double-click or Load to use it on the synth.`,
-            onClick: () => engine?.previewPreset(p.params),
-            onDoubleClick: () => loadSynthPreset(p),
-            action: { label: 'Load', run: () => loadSynthPreset(p) },
-          })),
-        })),
-      }],
-    },
-    {
-      key: 'beats', label: 'Beat sets',
-      children: [{
-        key: `beats/${STARTER_BEATS.id}`, label: STARTER_BEATS.name,
-        items: STARTER_BEATS.beats.map((b) => ({
-          key: `beat/${b.id}`, label: b.name, meta: `${b.tempo} BPM`, search: `${b.name} ${b.genre} ${STARTER_BEATS.name} beat pattern`,
-          title: `${b.genre}, ${b.steps} steps, made at ${b.tempo} BPM. Click to add it as a new pattern in the channel rack.`,
-          onClick: () => addBeatSet(b),
-        })),
-      }],
-    },
   ];
 }
+
+const DRAG_ICON: Record<DragPayload['kind'], IconName> = { sound: 'kick', 'synth-preset': 'wave', instrument: 'piano', beat: 'grid', set: 'sparkle' };
 
 function filterTree(groups: Group[], q: string): Group[] {
   if (!q) return groups;
@@ -151,23 +203,24 @@ export function SoundBrowser() {
           aria-expanded={isOpen}
           onClick={() => !searching && toggle(g.key)}
           style={{ paddingLeft: 6 + depth * 12 }}
+          data-testid={`group-${g.key}`}
         >
           <span className={`chev${isOpen ? ' open' : ''}`}><Icon.chevron /></span>
+          {g.icon && <Glyph name={g.icon} size={13} />}
           <span className="label">{g.label}</span>
           <span className="count">{countItems(g)}</span>
         </button>
         {isOpen && (
-          <div>
+          <div className="tree-body">
             {g.tools && !searching && <div className="lib-tools">{g.tools}</div>}
             {g.empty && !g.items?.length && !searching && <div className="hint" style={{ paddingLeft: 22 }}>{g.empty}</div>}
             {g.children?.map((c) => renderGroup(c, depth + 1))}
             {g.items?.map((it) => (
-              <div key={it.key} className="item" style={{ paddingLeft: 22 + depth * 12 }} title={it.title}
+              <div key={it.key} className="item" style={{ ['--pad' as string]: `${22 + depth * 12}px` }} title={it.title}
                 role="button" tabIndex={0}
                 onClick={it.onClick} onDoubleClick={it.onDoubleClick}
                 onContextMenu={it.menu}
-                draggable={!!it.drag}
-                onDragStart={it.drag ? (e) => { e.dataTransfer.setData(SOUND_MIME, it.drag!); e.dataTransfer.effectAllowed = 'copy'; } : undefined}
+                onPointerDown={it.drag ? (e) => beginDrag(e, it.drag!, it.label, it.drag!.kind === 'instrument' ? CATEGORY_ICONS[it.drag!.preset.category] : DRAG_ICON[it.drag!.kind]) : undefined}
                 onKeyDown={(e) => { if (e.key === 'Enter') it.onClick(); }}
                 data-testid={it.key}
               >
@@ -201,7 +254,7 @@ export function SoundBrowser() {
       <div className="search">
         <Icon.search />
         <input
-          placeholder="Search sounds, presets, beats"
+          placeholder="Search sounds, instruments, sets"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}

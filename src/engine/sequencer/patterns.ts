@@ -1,11 +1,14 @@
 import type { EventSource, SchedEvent } from '../scheduler/scheduler';
-import { clipLength, currentPattern, patternTicks, stepTick, type Pattern, type Project } from '../../project/model';
+import { clipLength, currentPattern, laneAudible, patternTicks, stepTick, type Pattern, type Project } from '../../project/model';
 
 export type PlayMode = 'pattern' | 'song';
 
 export interface DrumHit { pad: number; velocity: number }
-/** A synth note from the piano roll. `length` is in ticks, already cut at the pattern end. */
-export interface SynthNote { pitch: number; velocity: number; length: number }
+/**
+ * A note from the piano roll. `key` is the channel id (or `drums:<pad>` for a pitched drum
+ * sample). `length` is in ticks, already cut at the pattern end.
+ */
+export interface SynthNote { key: string; pitch: number; velocity: number; length: number }
 
 /** Push every step of `pat` that starts in [from, to) (pattern-local ticks), shifted by `offset`. */
 function collectPattern(pat: Pattern, from: number, to: number, offset: number, out: SchedEvent[], cutAt = Infinity): void {
@@ -18,10 +21,12 @@ function collectPattern(pat: Pattern, from: number, to: number, offset: number, 
     }
   }
   const len = patternTicks(pat);
-  for (const n of pat.notes) {
-    if (n.start < from || n.start >= to || n.start >= len) continue;
-    const length = Math.min(n.length, len - n.start, cutAt - (n.start + offset));
-    out.push({ tick: n.start + offset, source: 'synth', data: { pitch: n.pitch, velocity: n.velocity / 127, length } satisfies SynthNote });
+  for (const key in pat.notes) {
+    for (const n of pat.notes[key]) {
+      if (n.start < from || n.start >= to || n.start >= len) continue;
+      const length = Math.min(n.length, len - n.start, cutAt - (n.start + offset));
+      out.push({ tick: n.start + offset, source: 'notes', data: { key, pitch: n.pitch, velocity: n.velocity / 127, length } satisfies SynthNote });
+    }
   }
 }
 
@@ -47,6 +52,7 @@ export class PatternSource implements EventSource {
       return;
     }
     for (const clip of p.clips) {
+      if (!laneAudible(p, clip.lane)) continue;
       const pat = p.patterns.find((x) => x.id === clip.patternId);
       if (!pat) continue;
       const end = clip.start + clipLength(clip, pat);

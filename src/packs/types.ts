@@ -1,4 +1,4 @@
-import type { SynthParams } from '../project/model';
+import type { SampledParams, SynthParams } from '../project/model';
 
 /**
  * Packs are collections of sounds and ideas: drum kits, synth presets and
@@ -6,13 +6,25 @@ import type { SynthParams } from '../project/model';
  * the same shapes, which is what the sidebar groups and searches.
  */
 
-export type PresetCategory = 'Bass' | 'Lead' | 'Pad' | 'Pluck' | 'Keys';
+export type PresetCategory = 'Bass' | 'Lead' | 'Pad' | 'Pluck' | 'Keys' | 'Atmosphere';
 
 export interface SynthPreset {
   id: string;
   name: string;
   category: PresetCategory;
   params: SynthParams;
+  /** Reverb send to start with (atmospheric sounds want space). */
+  reverb?: number;
+}
+
+/** A built-in sampled instrument with its shaping, e.g. "Soft Piano". */
+export interface InstrumentPreset {
+  id: string;
+  name: string;
+  category: 'Piano' | 'Guitar' | 'Bass' | '808';
+  instrumentId: string;
+  params: SampledParams;
+  reverb?: number;
 }
 
 /**
@@ -35,3 +47,29 @@ export interface BeatSetPack { id: string; name: string; kind: 'beat-sets'; beat
 export type Pack = SynthPresetPack | BeatSetPack;
 
 export const STEP_CHARS: Record<string, number> = { x: 100, X: 127, o: 55, '-': 0 };
+
+/** A note in a starter set: [MIDI pitch, start step, length in steps, velocity 1..127]. */
+export type SetNote = [number, number, number, number?];
+
+/** One instrument part of a starter set and the preset it is played with. */
+export interface SetPart {
+  sound: { synth: string } | { instrument: string };
+  notes: SetNote[];
+}
+
+/**
+ * A starter set: a ready-to-play idea (drums, chords, bass...) to start a
+ * song from. Loading one adds its instruments as channels and a new pattern.
+ */
+export interface StarterSet {
+  id: string;
+  name: string;
+  genre: string;
+  description: string;
+  tempo: number;
+  key: { root: number; scale: 'major' | 'minor' };
+  steps: number;
+  swing: number;
+  drums: Record<string, string>;
+  parts: SetPart[];
+}

@@ -314,3 +314,173 @@ button, input, select { font: inherit; color: inherit; }
 .strip-body { display: flex; gap: 10px; flex: 1; }
 .strip-knobs { display: flex; flex-direction: column; gap: 2px; }
 .strip-out { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
+
+/* ---------- phase 4.5: menu bar, channels, drag, popups ---------- */
+.app {
+  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-rows: 28px 48px minmax(160px, 1fr) var(--dock-h, 300px) 24px;
+  grid-template-areas: 'menubar menubar' 'toolbar toolbar' 'browser timeline' 'browser dock' 'status status';
+}
+.menubar { grid-area: menubar; }
+.dock, .toolbar, .menubar, .statusbar { min-width: 0; }
+.timeline-area { grid-area: timeline; display: flex; min-width: 0; min-height: 0; background: var(--bg-0); }
+.timeline-area .timeline { flex: 1; }
+
+.glyph { display: inline-flex; flex-shrink: 0; color: inherit; opacity: 0.9; }
+.glyph svg { width: 100%; height: 100%; display: block; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.icon-btn:hover:not(:disabled) { background: var(--bg-3); color: var(--text); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* Menu bar */
+.menubar {
+  display: flex; align-items: center; gap: 2px; padding: 0 8px; height: 28px;
+  background: var(--bg-1); border-bottom: 1px solid var(--line); font-size: 12px; user-select: none;
+}
+.menubar-logo { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-size: 12px; letter-spacing: 0.02em; }
+.menubar-menu { position: relative; }
+.menubar-btn {
+  height: 22px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-2); cursor: default; font-size: 12px;
+}
+.menubar-btn:hover, .menubar-btn.open { background: var(--bg-3); color: var(--text); }
+.menubar-drop {
+  position: absolute; top: 25px; left: 0; z-index: 70; min-width: 250px; padding: 4px;
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.45); animation: pop-in 110ms ease-out; transform-origin: top left;
+}
+.menubar-drop button {
+  display: flex; align-items: center; width: 100%; height: 26px; padding: 0 8px 0 4px; gap: 4px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer; text-align: left; font-size: 12px;
+}
+.menubar-drop button:hover:not(:disabled) { background: var(--accent-dim); color: var(--text); }
+.menubar-drop button:disabled { opacity: 0.4; cursor: default; }
+.menubar-drop .check { width: 16px; text-align: center; color: var(--accent-2); }
+.menubar-drop .keys { margin-left: auto; padding-left: 18px; color: var(--text-3); font-size: 11px; font-family: var(--mono); }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.menubar-sep { width: 1px; height: 16px; background: var(--line); margin: 0 6px; }
+.menubar-title { margin-left: auto; color: var(--text-3); font-size: 11px; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* Position: time on top in white, bar/beat below */
+.position .time { font-size: 14px; color: var(--text); }
+.position .bars { font-size: 10px; color: var(--text-3); }
+
+/* Tempo: drag the number */
+.field.tempo input.draggable { cursor: ns-resize; caret-color: transparent; }
+.field.tempo input.draggable:hover { border-color: var(--text-3); }
+body.tempo-drag, body.tempo-drag * { cursor: ns-resize !important; user-select: none; }
+
+/* Piano roll button in the toolbar */
+.btn.roll-btn { gap: 6px; padding: 0 10px; max-width: 150px; }
+.roll-btn-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Browser: icons, smooth groups, items you can pick up */
+.tree-head .glyph { color: var(--text-3); }
+.tree-head:hover .glyph { color: var(--accent-2); }
+.tree-body { animation: tree-open 160ms ease-out; transform-origin: top; }
+@keyframes tree-open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.browser .item { transition: background 80ms, color 80ms, padding-left 120ms ease-out; touch-action: none; }
+.browser .item { padding-left: var(--pad, 22px); }
+.browser .item:hover { padding-left: calc(var(--pad, 22px) + 3px); }
+.browser .item:active { background: var(--bg-4); }
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
+
+/* The drag ghost: a small card hanging from the pointer */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 200; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+.drag-card {
+  display: flex; align-items: center; gap: 7px; padding: 6px 11px 6px 9px; max-width: 220px;
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--accent); border-radius: 7px;
+  font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.5), 0 0 0 3px rgba(139,92,246,0.12);
+  animation: lift 140ms cubic-bezier(.2,.9,.3,1.3);
+}
+.drag-card .glyph { color: var(--accent-2); }
+@keyframes lift { from { transform: scale(0.85); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
+
+/* Drop targets light up */
+.rack-grid.drop { outline: 1px dashed var(--accent); outline-offset: 3px; border-radius: var(--radius); }
+.timeline.drop { box-shadow: inset 0 0 0 1px var(--accent); }
+.rack-row.drop .rack-name, .rack-name.drop { border-color: var(--accent); background: var(--accent-dim); }
+.pad, .rack-name { transition: background 90ms, border-color 90ms, transform 90ms; }
+.pad.drop { transform: scale(1.04); }
+
+/* Channel rack: selection, instrument rows, mute lights */
+.rack-name.selected { border-color: var(--accent); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.rack-name .glyph { color: var(--text-3); }
+.rack-name.selected .glyph { color: var(--accent-2); }
+.rack-name .badge { margin-left: auto; color: var(--accent-2); display: inline-flex; }
+.led {
+  width: 20px; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center;
+}
+.led::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--line-2); transition: background 100ms, box-shadow 100ms; }
+.led.on::after { background: var(--accent); box-shadow: 0 0 6px rgba(139,92,246,0.7); }
+.rack-row.muted .rack-name, .rack-row.muted .roll-preview { opacity: 0.45; }
+.rack-row.synth-row { animation: row-in 180ms ease-out; }
+@keyframes row-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+.roll-empty { position: absolute; left: 8px; top: 5px; font-size: 11px; color: var(--text-3); }
+.rack-rename { width: 116px; height: 24px; }
+.add-row { padding-top: 4px; }
+.add-row .btn { gap: 5px; color: var(--text-2); }
+
+/* Timeline track heads */
+.track-heads { width: 104px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--bg-1); }
+.track-head { display: flex; align-items: center; gap: 3px; padding: 0 5px 0 8px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.track-head .track-name { flex: 1; min-width: 0; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.track-head input { flex: 1; min-width: 0; height: 22px; font-size: 11px; }
+.track-head.silent .track-name { color: var(--text-3); }
+.ms {
+  width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-2); border-radius: 3px; background: var(--bg-3);
+  color: var(--text-3); font-size: 10px; font-weight: 600; cursor: pointer; transition: background 80ms, color 80ms;
+}
+.ms:hover { color: var(--text); }
+.ms.on { background: var(--bg-4); color: var(--coral); border-color: var(--coral); }
+.ms.solo.on { color: var(--accent-2); border-color: var(--accent); background: var(--accent-dim); }
+
+/* Floating piano roll */
+.float-win {
+  position: fixed; z-index: 40; display: flex; flex-direction: column;
+  background: var(--bg-1); border: 1px solid var(--line-2); border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.6); animation: win-in 160ms cubic-bezier(.2,.9,.3,1.1);
+}
+@keyframes win-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.float-title {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px; flex-shrink: 0;
+  border-bottom: 1px solid var(--line); background: var(--bg-2); border-radius: 10px 10px 0 0; cursor: move; user-select: none;
+}
+.float-title .glyph { color: var(--accent-2); }
+.float-name { font-weight: 600; font-size: 12px; }
+.float-title select, .name-select, .card-head .tools select {
+  height: 24px; max-width: 220px; padding: 0 6px; cursor: pointer;
+  background: var(--bg-0); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+}
+.float-title select option, .name-select option, .card-head .tools select option { background: var(--bg-2); }
+.float-sub { color: var(--text-3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.float-title .icon-btn { margin-left: auto; }
+.float-body { flex: 1; min-height: 0; padding: 8px; }
+.float-grip {
+  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 60%, transparent 60%, transparent 72%, var(--line-2) 72%, var(--line-2) 82%, transparent 82%);
+  border-bottom-right-radius: 10px;
+}
+
+/* Instrument card */
+.name-select { font-weight: 600; height: 24px; }
+.empty-card { display: grid; place-items: center; min-width: 260px; }
+.about-head { display: flex; align-items: center; gap: 12px; }
+.about-head h2 { margin: 0; }
+.modal .shortcuts td { padding: 4px 6px; }
+.modal h2 .glyph { vertical-align: -2px; margin-right: 4px; }
+
+/* Narrow windows: keep the toolbar on one line */
+.master-meter { display: inline-flex; }
+@media (max-width: 1320px) {
+  .toolbar .master-label, .toolbar .metro-volume { display: none; }
+  .btn.roll-btn { max-width: 110px; }
+}
+@media (max-width: 1180px) {
+  .toolbar .master-meter, .roll-btn-name { display: none; }
+}

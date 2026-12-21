@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { noteName } from '../../midi/messages';
-import { currentPattern, patternTicks, type Note, type Project } from '../../project/model';
+import { currentPattern, notesOf, patternTicks, type Note, type Project } from '../../project/model';
 import { inScale, ROOT_NAMES, SCALES, type ScaleId } from '../../project/scales';
 import { PPQ, ticksPerBar, ticksPerBeat } from '../../engine/transport/timing';
 import { addNote, clearNotes, deleteNotes, fitPitch, patchNotes, quantizePatternNotes, selectPattern, setKey } from '../actions';
 import { useFrame } from '../components/useFrame';
-import { engine, history, noteOffLive, noteOnLive, setSession, useProject, useSession } from '../state';
+import { engine, history, noteOffLive, noteOnLive, setSession, useActiveKey, useProject, useSession } from '../state';
 
 /**
  * The piano roll: the synth notes of the selected pattern.
@@ -43,6 +43,9 @@ export function PianoRoll() {
   const project = useProject();
   const session = useSession();
   const pattern = currentPattern(project);
+  const channelKey = useActiveKey();
+  const notesNow = notesOf(pattern, channelKey);
+  const curNotes = () => notesOf(currentPattern(history.get()), channelKey);
   const len = patternTicks(pattern);
   const width = len * pxPerTick;
   const height = (HIGH - LOW + 1) * ROW_H;
@@ -67,15 +70,16 @@ export function PianoRoll() {
   // Selection belongs to a pattern; drop ids that no longer exist.
   useEffect(() => {
     setSelected((sel) => {
-      const ids = new Set(pattern.notes.map((n) => n.id));
+      const ids = new Set(notesNow.map((n) => n.id));
       const next = new Set([...sel].filter((id) => ids.has(id)));
       return next.size === sel.size ? sel : next;
     });
-  }, [pattern]);
+  }, [notesNow]);
 
   useEffect(() => {
-    drawGrid(gridCanvas.current, width, height, project, pattern.notes, len, grid, selected);
-  }, [project, pattern, len, width, height, grid, selected]);
+    const ghosts = Object.entries(pattern.notes).filter(([k]) => k !== channelKey).flatMap(([, v]) => v);
+    drawGrid(gridCanvas.current, width, height, project, notesNow, ghosts, len, grid, selected);
+  }, [project, pattern, notesNow, channelKey, len, width, height, grid, selected]);
   useEffect(() => {
     drawKeys(keysCanvas.current, height, project, hoverPitch);
   }, [project.key, height, hoverPitch]);
@@ -97,7 +101,7 @@ export function PianoRoll() {
     return { x, y, tick: x / pxPerTick, pitch: HIGH - Math.floor(y / ROW_H) };
   };
   const noteAt = (x: number, y: number): Note | undefined =>
-    [...pattern.notes].reverse().find((n) => {
+    [...notesNow].reverse().find((n) => {
       const nx = n.start * pxPerTick, ny = rowY(n.pitch);
       return x >= nx && x <= nx + Math.max(4, n.length * pxPerTick) && y >= ny && y < ny + ROW_H;
     });
@@ -119,7 +123,7 @@ export function PianoRoll() {
     if (!hit) {
       const start = snap(pt.tick);
       const id = addNote({ pitch: pt.pitch, start, length: Math.min(lastLength.current, len - start), velocity: 100 }, key);
-      hit = currentPattern(history.get()).notes.find((n) => n.id === id);
+      hit = curNotes().find((n) => n.id === id);
       if (!hit) return;
       sel = new Set([id]);
       preview(hit.pitch);
@@ -132,7 +136,7 @@ export function PianoRoll() {
     }
     setSelected(sel);
     if (!sel.has(hit.id)) return;
-    const notes = currentPattern(history.get()).notes.filter((n) => sel.has(n.id));
+    const notes = curNotes().filter((n) => sel.has(n.id));
     const nx = hit.start * pxPerTick + hit.length * pxPerTick;
     if (pt.x >= nx - EDGE && hit.length * pxPerTick > EDGE * 2) {
       drag.current = { kind: 'resize', x0: pt.x, key, origin: new Map(notes.map((n) => [n.id, n.length])) };
@@ -177,7 +181,7 @@ export function PianoRoll() {
     const d = drag.current;
     drag.current = null;
     if (d?.kind === 'move' && d.origin.size === 1) {
-      const n = currentPattern(history.get()).notes.find((x) => d.origin.has(x.id));
+      const n = curNotes().find((x) => d.origin.has(x.id));
       if (n) lastLength.current = n.length;
     }
   };
@@ -197,7 +201,7 @@ export function PianoRoll() {
     if (!hit) return;
     e.preventDefault();
     const ids = selected.has(hit.id) ? [...selected] : [hit.id];
-    const notes = pattern.notes.filter((n) => ids.includes(n.id));
+    const notes = notesNow.filter((n) => ids.includes(n.id));
     const dv = -Math.sign(e.deltaY) * 8;
     patchNotes(notes.map((n) => ({ id: n.id, velocity: n.velocity + dv })), 'Change velocity', `vel-${ids.join(',')}`);
   };
@@ -209,11 +213,11 @@ export function PianoRoll() {
       deleteNotes(ids);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      setSelected(new Set(pattern.notes.map((n) => n.id)));
+      setSelected(new Set(notesNow.map((n) => n.id)));
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && ids.length) {
       e.preventDefault();
       const d = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1);
-      const notes = pattern.notes.filter((n) => selected.has(n.id));
+      const notes = notesNow.filter((n) => selected.has(n.id));
       if (notes.some((n) => n.pitch + d < LOW || n.pitch + d > HIGH)) return;
       patchNotes(notes.map((n) => ({ id: n.id, pitch: n.pitch + d })), 'Transpose notes');
     } else if (e.key === 'Escape') {
@@ -270,7 +274,7 @@ export function PianoRoll() {
           </select>
         </div>
         <button className="btn small" onClick={quantizePatternNotes} title="Snap every note in this pattern to the grid">Quantize</button>
-        <button className="btn small" onClick={clearNotes} title="Remove every synth note in this pattern" disabled={!pattern.notes.length}>Clear notes</button>
+        <button className="btn small" onClick={clearNotes} title="Remove this channel's notes in this pattern" disabled={!notesNow.length}>Clear notes</button>
         <span className="hint-right">
           {session.playMode === 'song'
             ? 'Song mode: switch to Pattern to loop and record this pattern'
@@ -320,7 +324,7 @@ function setupCanvas(c: HTMLCanvasElement | null, w: number, h: number): CanvasR
   return g;
 }
 
-function drawGrid(c: HTMLCanvasElement | null, w: number, h: number, p: Project, notes: Note[], len: number, grid: number, selected: Set<string>) {
+function drawGrid(c: HTMLCanvasElement | null, w: number, h: number, p: Project, notes: Note[], ghosts: Note[], len: number, grid: number, selected: Set<string>) {
   const g = setupCanvas(c, w, h);
   if (!g) return;
   const { root, scale } = p.key;
@@ -339,6 +343,9 @@ function drawGrid(c: HTMLCanvasElement | null, w: number, h: number, p: Project,
     g.fillStyle = t % bar === 0 ? '#44444f' : t % beat === 0 ? '#2e2e3b' : '#1f1f29';
     g.fillRect(Math.round(t * pxPerTick), 0, 1, h);
   }
+  // Other channels' notes, faintly, so parts can be lined up (FL calls these ghost notes).
+  g.fillStyle = 'rgba(244,244,247,0.09)';
+  for (const n of ghosts) g.fillRect(n.start * pxPerTick, rowY(n.pitch) + 2, Math.max(2, n.length * pxPerTick - 1), ROW_H - 4);
   for (const n of notes) {
     const x = n.start * pxPerTick;
     const nw = Math.max(3, Math.min(n.length, len - n.start) * pxPerTick - 1);

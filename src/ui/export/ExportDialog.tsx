@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { renderOffline } from '../../engine/render/offline';
 import { encodeWav, peakDb, type BitDepth } from '../../engine/render/wav';
+import type { Mp3Bitrate } from '../../engine/render/mp3';
 import { exportRange, rangeSeconds, tailSeconds, type ExportWhat } from '../../project/exportRange';
 import { currentPattern } from '../../project/model';
 import { formatTime } from '../../engine/transport/timing';
@@ -8,7 +9,7 @@ import { bridge, downloadFile } from '../platform';
 import { history, kit, setSession, toast, useProject } from '../state';
 
 /**
- * Export to WAV. Rendering uses the same engine as playback, faster than real
+ * Export to WAV or MP3. Rendering uses the same engine as playback, faster than real
  * time, so the file sounds exactly like what you hear (minus the metronome).
  */
 export function ExportDialog() {
@@ -17,11 +18,19 @@ export function ExportDialog() {
   const [loops, setLoops] = useState(4);
   const [rate, setRate] = useState(44100);
   const [bits, setBits] = useState<BitDepth>(24);
+  const [format, setFormat] = useState<'wav' | 'mp3'>('wav');
+  const [kbps, setKbps] = useState<Mp3Bitrate>(320);
   const [progress, setProgress] = useState<number | null>(null);
 
   const range = exportRange(project, what, loops);
   const close = () => { if (progress === null) setSession({ exportOpen: false }); };
-  const fileName = `${project.name.replace(/[\\/:*?"<>|]+/g, '-') || 'Untitled'}${what === 'pattern' ? ` - ${currentPattern(project).name}` : ''}.wav`;
+  // Esc closes the dialog wherever the focus is.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && progress === null) setSession({ exportOpen: false }); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [progress]);
+  const fileName = `${project.name.replace(/[\\/:*?"<>|]+/g, '-') || 'Untitled'}${what === 'pattern' ? ` - ${currentPattern(project).name}` : ''}.${format}`;
 
   const run = async () => {
     if (!range || !kit) return;
@@ -32,17 +41,22 @@ export function ExportDialog() {
     try {
       const buf = await renderOffline(p, {
         seconds: music + tailSeconds(p), musicSeconds: music, sampleRate: rate, kit, mode: what === 'pattern' ? 'pattern' : 'song',
-        onProgress: (f) => setProgress(f),
+        // Rendering is most of the work for WAV; MP3 encoding takes about as long again.
+        onProgress: (f) => setProgress(format === 'mp3' ? f * 0.6 : f),
       });
       const chans = [buf.getChannelData(0), buf.getChannelData(1)];
       const len = trimmedLength(chans, rate, music);
-      const wav = encodeWav(chans.map((c) => c.subarray(0, len)), rate, bits);
+      const cut = chans.map((c) => c.subarray(0, len));
+      const data: ArrayBuffer = format === 'mp3'
+        // The MP3 encoder loads only when it is first needed.
+        ? (await (await import('../../engine/render/mp3')).encodeMp3(cut, rate, kbps, (f) => setProgress(0.6 + 0.4 * f))).slice().buffer
+        : encodeWav(cut, rate, bits);
       const peak = peakDb(chans);
       if (bridge) {
-        const res = await bridge.saveAudio(wav, fileName);
+        const res = await bridge.saveAudio(data, fileName);
         if (res) toast(`Exported ${res.path.split(/[\\/]/).pop()} (peak ${peak.toFixed(1)} dB)`);
       } else {
-        downloadFile(fileName, wav, 'audio/wav');
+        downloadFile(fileName, data, format === 'mp3' ? 'audio/mpeg' : 'audio/wav');
         toast(`Exported ${fileName} (peak ${peak.toFixed(1)} dB)`);
       }
       setProgress(null);
@@ -73,19 +87,39 @@ export function ExportDialog() {
           </div>
         )}
         <div className="opt">
+          <label>Format</label>
+          <div className="seg" role="group" aria-label="Format">
+            <button className={format === 'wav' ? 'on' : ''} aria-pressed={format === 'wav'} onClick={() => setFormat('wav')} data-testid="format-wav">WAV</button>
+            <button className={format === 'mp3' ? 'on' : ''} aria-pressed={format === 'mp3'} onClick={() => setFormat('mp3')} data-testid="format-mp3">MP3</button>
+          </div>
+        </div>
+        <div className="opt">
           <label htmlFor="exp-rate">Sample rate</label>
           <select id="exp-rate" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
             <option value={44100}>44.1 kHz (music, streaming)</option>
             <option value={48000}>48 kHz (video)</option>
           </select>
         </div>
-        <div className="opt">
-          <label htmlFor="exp-bits">Bit depth</label>
-          <select id="exp-bits" value={bits} onChange={(e) => setBits(Number(e.target.value) as BitDepth)}>
-            <option value={24}>24-bit (best for mixing and mastering)</option>
-            <option value={16}>16-bit (CD, smaller file)</option>
-          </select>
-        </div>
+        {format === 'wav' ? (
+          <div className="opt">
+            <label htmlFor="exp-bits">Bit depth</label>
+            <select id="exp-bits" value={bits} onChange={(e) => setBits(Number(e.target.value) as BitDepth)}>
+              <option value={24}>24-bit (best for mixing and mastering)</option>
+              <option value={16}>16-bit (CD, smaller file)</option>
+            </select>
+          </div>
+        ) : (
+          <div className="opt">
+            <label htmlFor="exp-kbps">Quality</label>
+            <select id="exp-kbps" value={kbps} onChange={(e) => setKbps(Number(e.target.value) as Mp3Bitrate)}>
+              <option value={320}>320 kbps (best)</option>
+              <option value={256}>256 kbps</option>
+              <option value={192}>192 kbps</option>
+              <option value={128}>128 kbps (smallest)</option>
+            </select>
+          </div>
+        )}
+        {format === 'mp3' && <p className="note">MP3 is smaller and plays everywhere, but loses a little detail. Keep a WAV for mastering.</p>}
         <p className="note">
           {range
             ? `${formatTime(rangeSeconds(project, range))} of music plus up to ${tailSeconds(project).toFixed(1)} s for reverb and delay to fade. The metronome is never included.`
@@ -95,7 +129,7 @@ export function ExportDialog() {
         <div className="actions">
           <button className="btn" onClick={close} disabled={progress !== null}>Cancel</button>
           <button className="btn on" onClick={() => void run()} disabled={!range || progress !== null} data-testid="export-run">
-            {progress !== null ? `Rendering ${Math.round(progress * 100)}%` : 'Export WAV'}
+            {progress !== null ? `Rendering ${Math.round(progress * 100)}%` : `Export ${format.toUpperCase()}`}
           </button>
         </div>
       </div>

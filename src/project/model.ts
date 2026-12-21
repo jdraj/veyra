@@ -8,7 +8,7 @@ import type { ScaleId } from './scales';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 4;
+export const PROJECT_VERSION = 5;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -22,6 +22,9 @@ export interface SynthParams {
   sustain: number; // 0..1
   release: number; // seconds
   detune: number; // cents between the two oscillators
+  /** A slow wobble on the filter, for pads that move. Rate in Hz, depth 0..1 (up to +-2 octaves). */
+  lfoRate: number;
+  lfoDepth: number;
 }
 
 /** Three-band EQ. Gains in dB (-12..+12); the middle band's centre is adjustable. */
@@ -98,7 +101,45 @@ export interface SynthChannel extends ChannelBase {
   presetName?: string;
 }
 
-export type Channel = DrumChannel | SynthChannel;
+/** Shaping for a sampled instrument (piano, guitar...). */
+export interface SampledParams {
+  attack: number; // seconds
+  release: number; // seconds
+  tone: number; // low-pass Hz, 500..18000
+}
+
+/** An instrument played from recorded (here: synthesised) notes, like a piano or guitar. */
+export interface SampledChannel extends ChannelBase {
+  kind: 'sampled';
+  instrumentId: string;
+  params: SampledParams;
+  presetName?: string;
+}
+
+export type InstrumentChannel = SynthChannel | SampledChannel;
+export const MAX_CHANNELS = 32;
+export type Channel = DrumChannel | InstrumentChannel;
+
+export function isInstrument(c: Channel): c is InstrumentChannel {
+  return c.kind === 'synth' || c.kind === 'sampled';
+}
+
+/**
+ * Which part of a pattern a piano roll edits: an instrument channel's id, or
+ * `drums:<pad>` for a drum sound played at different pitches (melodic 808s).
+ */
+export type NoteKey = string;
+export const padNoteKey = (pad: number): NoteKey => `drums:${pad}`;
+export function padOfKey(key: NoteKey): number | null {
+  const m = /^drums:(\d+)$/.exec(key);
+  return m ? Number(m[1]) : null;
+}
+/** Middle C: a drum sound plays at its own pitch on this note. */
+export const SAMPLE_ROOT = 60;
+
+export function defaultSampled(): SampledParams {
+  return { attack: 0.002, release: 0.35, tone: 18000 };
+}
 
 export interface LoopSettings {
   enabled: boolean;
@@ -121,7 +162,16 @@ export interface Pattern {
   steps: number;
   swing: number;
   rows: number[][]; // [pad][step]
-  notes: Note[]; // synth notes (piano roll)
+  /** Piano roll notes, per instrument channel id or `drums:<pad>`. */
+  notes: Record<NoteKey, Note[]>;
+}
+
+export function notesOf(p: Pattern, key: NoteKey): Note[] {
+  return p.notes[key] ?? [];
+}
+
+export function allNotes(p: Pattern): Note[] {
+  return Object.values(p.notes).flat();
 }
 
 /**
@@ -150,6 +200,25 @@ export function clipLength(c: Clip, pat: Pattern): number {
   return c.length ?? patternTicks(pat);
 }
 
+/** A timeline track (lane). Muted tracks' clips don't play; if any track is soloed, only soloed ones do. */
+export interface TrackSettings {
+  name: string;
+  mute: boolean;
+  solo: boolean;
+}
+export const TRACK_COUNT = 8;
+
+export function trackOf(p: Project, lane: number): TrackSettings {
+  return p.tracks[lane] ?? { name: `Track ${lane + 1}`, mute: false, solo: false };
+}
+
+/** Whether clips on this lane play, given every track's mute and solo. */
+export function laneAudible(p: Project, lane: number): boolean {
+  const t = trackOf(p, lane);
+  if (t.mute) return false;
+  return !p.tracks.some((x) => x?.solo) || t.solo;
+}
+
 /** The song's key. Only used to highlight (and optionally snap to) scale notes. */
 export interface KeySettings {
   root: number; // 0 = C .. 11 = B
@@ -171,10 +240,12 @@ export interface Project {
   patterns: Pattern[];
   currentPatternId: string;
   clips: Clip[];
+  tracks: TrackSettings[];
   key: KeySettings;
 }
 
 export const STARTER_KIT_ID = 'veyra-starter';
+export const ESSENTIALS_KIT_ID = 'veyra-essentials';
 export const STARTER_PAD_ORDER = [
   'kick', 'snare', 'clap', 'hat-closed', '808', 'rim', 'hat-open', 'crash',
   'tom-low', 'tom-mid', 'tom-high', 'shaker', 'cowbell', 'snap', 'conga', 'zap',
@@ -183,7 +254,7 @@ export const STARTER_PAD_ORDER = [
 export function defaultSynth(): SynthParams {
   return {
     wave: 'sawtooth', cutoff: 2400, resonance: 2, envAmount: 0.35,
-    attack: 0.005, decay: 0.3, sustain: 0.6, release: 0.25, detune: 7,
+    attack: 0.005, decay: 0.3, sustain: 0.6, release: 0.25, detune: 7, lfoRate: 0.5, lfoDepth: 0,
   };
 }
 
@@ -192,7 +263,7 @@ export function newId(prefix: string): string {
 }
 
 export function createPattern(name: string, steps = 16, id = newId('pat')): Pattern {
-  return { id, name, steps, swing: 50, rows: Array.from({ length: 16 }, () => new Array(steps).fill(0)), notes: [] };
+  return { id, name, steps, swing: 50, rows: Array.from({ length: 16 }, () => new Array(steps).fill(0)), notes: {} };
 }
 
 export function patternTicks(p: Pattern): number {
@@ -237,6 +308,7 @@ export function createDefaultProject(): Project {
     patterns: [createPattern('Pattern 1', 16, 'pat-1')],
     currentPatternId: 'pat-1',
     clips: [],
+    tracks: Array.from({ length: TRACK_COUNT }, (_, i) => ({ name: `Track ${i + 1}`, mute: false, solo: false })),
     key: { root: 0, scale: 'minor', snapToScale: false },
   };
 }

@@ -11,25 +11,25 @@ import { createDefaultProject, createPattern, PPQ } from './helpers';
 const synthEvents = (src: PatternSource, from: number, to: number) => {
   const out: SchedEvent[] = [];
   src.collect(from, to, out);
-  return out.filter((e) => e.source === 'synth').map((e) => ({ tick: e.tick, ...(e.data as object) }));
+  return out.filter((e) => e.source === 'notes').map((e) => ({ tick: e.tick, ...(e.data as object) }));
 };
 
 describe('piano roll notes in the sequencer', () => {
   it('plays notes at their start with their length and velocity', () => {
     const p = createDefaultProject();
-    p.patterns[0].notes.push({ id: 'a', pitch: 60, start: 0, length: PPQ, velocity: 127 });
-    p.patterns[0].notes.push({ id: 'b', pitch: 64, start: PPQ * 2, length: PPQ / 2, velocity: 64 });
+    (p.patterns[0].notes.synth ??= []).push({ id: 'a', pitch: 60, start: 0, length: PPQ, velocity: 127 });
+    (p.patterns[0].notes.synth ??= []).push({ id: 'b', pitch: 64, start: PPQ * 2, length: PPQ / 2, velocity: 64 });
     const src = new PatternSource(() => p);
     expect(synthEvents(src, 0, PPQ * 4)).toEqual([
-      { tick: 0, pitch: 60, velocity: 1, length: PPQ },
-      { tick: PPQ * 2, pitch: 64, velocity: 64 / 127, length: PPQ / 2 },
+      { tick: 0, key: 'synth', pitch: 60, velocity: 1, length: PPQ },
+      { tick: PPQ * 2, key: 'synth', pitch: 64, velocity: 64 / 127, length: PPQ / 2 },
     ]);
     expect(synthEvents(src, 1, PPQ * 2)).toEqual([]);
   });
 
   it('cuts a note off at the end of the pattern', () => {
     const p = createDefaultProject();
-    p.patterns[0].notes.push({ id: 'a', pitch: 60, start: PPQ * 3, length: PPQ * 4, velocity: 100 });
+    (p.patterns[0].notes.synth ??= []).push({ id: 'a', pitch: 60, start: PPQ * 3, length: PPQ * 4, velocity: 100 });
     const src = new PatternSource(() => p);
     expect(synthEvents(src, 0, PPQ * 4)[0]).toMatchObject({ tick: PPQ * 3, length: PPQ });
   });
@@ -37,7 +37,7 @@ describe('piano roll notes in the sequencer', () => {
   it('song mode plays each clip\'s notes at the clip position', () => {
     const p = createDefaultProject();
     const b = createPattern('B', 16, 'pat-b');
-    b.notes.push({ id: 'n', pitch: 48, start: PPQ, length: 240, velocity: 100 });
+    (b.notes.synth ??= []).push({ id: 'n', pitch: 48, start: PPQ, length: 240, velocity: 100 });
     p.patterns.push(b);
     p.clips = [{ id: 'c1', patternId: 'pat-b', lane: 0, start: PPQ * 8 }];
     const src = new PatternSource(() => p);
@@ -84,7 +84,7 @@ describe('scales', () => {
 describe('project files with notes', () => {
   it('round-trips notes and the key', () => {
     const p = createDefaultProject();
-    p.patterns[0].notes.push({ id: 'a', pitch: 60, start: 0, length: 240, velocity: 90 });
+    (p.patterns[0].notes.synth ??= []).push({ id: 'a', pitch: 60, start: 0, length: 240, velocity: 90 });
     p.key = { root: 7, scale: 'dorian', snapToScale: true };
     const back = parseProject(serializeProject(p));
     expect(back.project).toEqual(p);
@@ -96,8 +96,8 @@ describe('project files with notes', () => {
     delete p.key;
     for (const pat of p.patterns) delete pat.notes;
     const { project, warnings } = parseProject(JSON.stringify(p));
-    expect(project.version).toBe(4);
-    expect(project.patterns[0].notes).toEqual([]);
+    expect(project.version).toBe(5);
+    expect(project.patterns[0].notes).toEqual({});
     expect(project.key).toEqual({ root: 0, scale: 'minor', snapToScale: false });
     expect(warnings).toEqual([]);
   });
@@ -109,7 +109,7 @@ describe('project files with notes', () => {
       { id: 'late', pitch: 60, start: PPQ * 99, length: 240, velocity: 90 },
     ];
     const { project, warnings } = parseProject(JSON.stringify(p));
-    expect(project.patterns[0].notes.map((n) => n.id)).toEqual(['ok']);
+    expect(project.patterns[0].notes.synth.map((n) => n.id)).toEqual(['ok']);
     expect(warnings[0]).toMatch(/2 invalid notes/);
   });
 });

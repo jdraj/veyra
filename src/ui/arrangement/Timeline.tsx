@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
-import { clipLength, patternTicks, stepTick, type Clip, type Project } from '../../project/model';
-import { copyClip, deleteClip, duplicateClip, makeClipUnique, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
+import { allNotes, clipLength, laneAudible, patternTicks, stepTick, trackOf, type Clip, type Project, type TrackSettings } from '../../project/model';
+import { addBeatSet, setPlayMode, copyClip, deleteClip, duplicateClip, makeClipUnique, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
 import { openMenu } from '../components/ContextMenu';
+import { useDropTarget } from '../components/drag';
+import { addStarterSet } from '../channels';
 import { useFrame } from '../components/useFrame';
 import { engine, history, session, setSession, update, useProject, useSession, useTransportPlaying } from '../state';
 
@@ -202,9 +204,28 @@ export function Timeline() {
     }
   };
 
+  // Beats and starter sets dropped on the timeline land where you let go.
+  const drop = useDropTarget(
+    (pl) => pl.kind === 'beat' || pl.kind === 'set',
+    (pl, cx, cy) => {
+      const rect = wrap.current!.getBoundingClientRect();
+      const p = projRef.current;
+      const lane = Math.min(LANES - 1, Math.max(0, laneAt(cy - rect.top)));
+      const start = snapTick(xToTick(cx - rect.left), 'bar', p.timeSignature, true);
+      if (pl.kind === 'beat') addBeatSet(pl.beat);
+      else if (pl.kind === 'set') addStarterSet(pl.set);
+      placeClip(lane, start);
+      setSession({ selectedClip: history.get().clips.at(-1)?.id ?? null });
+      setPlayMode('song');
+    },
+  );
+
   return (
+    <div className="timeline-area">
+    <TrackHeads project={project} />
     <div
-      className="timeline"
+      className={`timeline${drop.over ? ' drop' : ''}`}
+      {...drop.props}
       ref={wrap}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -236,6 +257,54 @@ export function Timeline() {
       aria-label="Arrangement timeline"
     >
       <canvas ref={canvas} />
+    </div>
+    </div>
+  );
+}
+
+/** Track names with mute and solo, lined up with the timeline lanes. */
+function TrackHeads({ project }: { project: Project }) {
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const anySolo = project.tracks.some((t) => t.solo);
+  const set = (lane: number, label: string, fn: (t: TrackSettings) => void) => update(label, (p) => {
+    while (p.tracks.length <= lane) p.tracks.push({ name: `Track ${p.tracks.length + 1}`, mute: false, solo: false });
+    fn(p.tracks[lane]);
+  });
+  return (
+    <div className="track-heads" style={{ paddingTop: TOP }} aria-label="Tracks">
+      {Array.from({ length: LANES }, (_, lane) => {
+        const t = trackOf(project, lane);
+        const silent = t.mute || (anySolo && !t.solo);
+        return (
+          <div key={lane} className={`track-head${silent ? ' silent' : ''}`} style={{ height: LANE_H }} data-testid={`track-${lane + 1}`}>
+            {renaming === lane ? (
+              <input
+                autoFocus
+                defaultValue={t.name}
+                aria-label="Track name"
+                onBlur={(e) => { const v = e.target.value.trim(); if (v) set(lane, 'Rename track', (x) => { x.name = v.slice(0, 40); }); setRenaming(null); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null); }}
+              />
+            ) : (
+              <span className="track-name" title="Double-click to rename" onDoubleClick={() => setRenaming(lane)}>{t.name}</span>
+            )}
+            <button
+              className={`ms${t.mute ? ' on' : ''}`}
+              aria-pressed={t.mute}
+              title={t.mute ? 'Unmute this track' : 'Mute this track (its clips stay, but don\'t play)'}
+              onClick={() => set(lane, t.mute ? 'Unmute track' : 'Mute track', (x) => { x.mute = !x.mute; })}
+              data-testid={`track-${lane + 1}-mute`}
+            >M</button>
+            <button
+              className={`ms solo${t.solo ? ' on' : ''}`}
+              aria-pressed={t.solo}
+              title={t.solo ? 'Stop soloing' : 'Solo: hear only soloed tracks'}
+              onClick={() => set(lane, t.solo ? 'Unsolo track' : 'Solo track', (x) => { x.solo = !x.solo; })}
+              data-testid={`track-${lane + 1}-solo`}
+            >S</button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -322,6 +391,8 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     if (cx > w || cx + cw < 0) continue;
     const cy = TOP + clip.lane * LANE_H + 3, ch = LANE_H - 6;
     const sel = pat.id === p.currentPatternId;
+    // Clips on a muted (or not soloed) track are drawn faded.
+    g.globalAlpha = laneAudible(p, clip.lane) ? 1 : 0.35;
     g.fillStyle = sel ? 'rgba(139,92,246,0.30)' : 'rgba(139,92,246,0.16)';
     g.fillRect(cx, cy, cw, ch);
     g.fillStyle = sel ? C.accent : 'rgba(139,92,246,0.55)';
@@ -337,7 +408,8 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.fillStyle = '#d9d0f5';
     g.fillText(pat.name, cx + 5, cy + 9);
     // A tiny picture of the steps and notes, repeated when the clip is longer than its pattern.
-    const ps = pat.notes.map((n) => n.pitch);
+    const pnotes = allNotes(pat);
+    const ps = pnotes.map((n) => n.pitch);
     const lo = Math.min(...ps), span = Math.max(1, Math.max(...ps) - lo);
     for (let rep = 0; rep * plen < clen; rep++) {
       const ox = cx + rep * plen * v.pxPerTick;
@@ -349,9 +421,10 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
         g.fillRect(ox + stepTick(st, pat.swing) * v.pxPerTick, cy + ch - 9, Math.max(1, 0.6 * (960 / 4) * v.pxPerTick), 5);
       }
       g.fillStyle = 'rgba(183,156,255,0.9)';
-      for (const n of pat.notes) g.fillRect(ox + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
+      for (const n of pnotes) g.fillRect(ox + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
     }
     g.restore();
+    g.globalAlpha = 1;
   }
 
   // Empty state.

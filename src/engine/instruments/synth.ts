@@ -28,9 +28,24 @@ export class PolySynth {
   private voices: Voice[] = [];
   private bend = 0; // semitones
   private mod = 0; // 0..1, opens the filter
+  /** One LFO for the whole synth, wired to every voice's filter (in cents). */
+  private readonly lfo: OscillatorNode;
+  private readonly lfoAmount: GainNode;
 
   constructor(private readonly ctx: BaseAudioContext, private readonly output: AudioNode, params: SynthParams) {
     this.params = { ...params };
+    this.lfo = ctx.createOscillator();
+    this.lfo.type = 'sine';
+    this.lfoAmount = ctx.createGain();
+    this.lfo.connect(this.lfoAmount);
+    this.applyLfo();
+    this.lfo.start();
+  }
+
+  private applyLfo(): void {
+    const t = this.ctx.currentTime;
+    this.lfo.frequency.setTargetAtTime(Math.max(0.02, this.params.lfoRate ?? 0.5), t, 0.02);
+    this.lfoAmount.gain.setTargetAtTime((this.params.lfoDepth ?? 0) * 2400, t, 0.02);
   }
 
   noteOn(note: number, velocity: number, time: number): void {
@@ -77,6 +92,7 @@ export class PolySynth {
       return o;
     });
     filter.connect(amp).connect(this.output);
+    this.lfoAmount.connect(filter.detune);
 
     const vel = Math.min(1, Math.max(0.05, velocity));
     const peak = 0.22 * vel;
@@ -119,12 +135,19 @@ export class PolySynth {
 
   setParams(p: SynthParams): void {
     this.params = { ...p };
+    this.applyLfo();
     const t = this.ctx.currentTime;
     for (const v of this.voices) {
       v.filter.Q.setTargetAtTime(p.resonance, t, 0.01);
       v.oscs.forEach((o) => { o.type = p.wave; });
       if (v.releasedAt === null) v.filter.frequency.setTargetAtTime(this.cutoffBase(), t, 0.02);
     }
+  }
+
+  /** Stop for good (channel deleted, or a preview that has finished) at time `at`. */
+  dispose(at = this.ctx.currentTime): void {
+    if (at <= this.ctx.currentTime) this.allNotesOff();
+    try { this.lfo.stop(at + 0.1); } catch { /* already stopped */ }
   }
 
   allNotesOff(): void {
@@ -160,12 +183,13 @@ export class PolySynth {
 
   private cleanup(v: Voice): void {
     v.amp.disconnect();
+    try { this.lfoAmount.disconnect(v.filter.detune); } catch { /* already */ }
     this.voices = this.voices.filter((x) => x !== v);
   }
 }
 
 /** Freeze a parameter at whatever value it has at time t, then automate from there. */
-function hold(param: AudioParam, t: number): void {
+export function hold(param: AudioParam, t: number): void {
   const p = param as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
   if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t);
   else {

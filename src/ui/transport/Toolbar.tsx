@@ -1,30 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatPosition, formatTime, SNAP_OPTIONS, clampTempo, secondsPerTick, type Snap } from '../../engine/transport/timing';
-import { Icon, Logo } from '../components/icons';
+import { Glyph, Icon } from '../components/icons';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
 import { useFrame } from '../components/useFrame';
 import { setPlayMode, setRecording } from '../actions';
-import { engine, history, newProject, openProject, saveProject, setSession, update, useHistoryMeta, useProject, useSession, useTransportPlaying } from '../state';
+import { engine, kit, saveProject, setSession, update, useActiveKey, useProject, useSession, useTransportPlaying } from '../state';
+import { openPianoRoll } from '../channels';
+import { padOfKey } from '../../project/model';
 
 const SNAP_LABELS: Record<Snap, string> = { bar: 'Bar', beat: 'Beat', '1/8': '1/8', '1/16': '1/16', off: 'Off' };
 
 export function Toolbar() {
   const project = useProject();
-  const meta = useHistoryMeta();
   const session = useSession();
   const playing = useTransportPlaying();
 
   return (
     <header className="toolbar">
-      <div className="brand"><Logo /> Veyra</div>
-      <div className="sep" />
-
       <div className="group">
-        <button className="btn ghost" title="New project (Ctrl+N)" onClick={newProject}><Icon.file /></button>
-        <button className="btn ghost" title="Open project (Ctrl+O)" onClick={() => void openProject()}><Icon.open /></button>
-        <button className="btn ghost" title="Save project (Ctrl+S). Shift-click: Save as" onClick={(e) => void saveProject(e.shiftKey)}><Icon.save /></button>
-        <button className="btn ghost" title="Export audio as WAV (Ctrl+E)" aria-label="Export audio" onClick={() => setSession({ exportOpen: true })}><Icon.export /></button>
+        <button className="btn ghost" title="Save project (Ctrl+S). Shift-click: Save as" aria-label="Save" onClick={(e) => void saveProject(e.shiftKey)}><Icon.save /></button>
+        <button className="btn ghost" title="Export audio as WAV or MP3 (Ctrl+E)" aria-label="Export audio" onClick={() => setSession({ exportOpen: true })}><Icon.export /></button>
       </div>
       <div className="sep" />
 
@@ -86,6 +82,7 @@ export function Toolbar() {
       <input
         type="range" min={0} max={1} step={0.01} value={session.metronomeVolume}
         aria-label="Metronome volume" title="Metronome volume"
+        className="metro-volume"
         style={{ width: 56, accentColor: 'var(--accent)' }}
         onChange={(e) => setSession({ metronomeVolume: Number(e.target.value) })}
       />
@@ -97,16 +94,13 @@ export function Toolbar() {
         </select>
       </div>
 
-      <div className="group">
-        <button className="btn ghost" title={meta.canUndo ? `Undo ${meta.undoLabel?.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo" disabled={!meta.canUndo} onClick={() => history.undo()}><Icon.undo /></button>
-        <button className="btn ghost" title={meta.canRedo ? `Redo ${meta.redoLabel?.toLowerCase()} (Ctrl+Y)` : 'Nothing to redo'} aria-label="Redo" disabled={!meta.canRedo} onClick={() => history.redo()}><Icon.redo /></button>
-      </div>
+      <PianoRollButton />
 
       <div className="spacer" />
 
       <div className="group" style={{ gap: 8 }}>
-        <span style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Master</span>
-        <Meter read={() => engine?.meters().master ?? 0} width={90} height={6} horizontal />
+        <span className="master-label" style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Master</span>
+        <span className="master-meter"><Meter read={() => engine?.meters().master ?? 0} width={90} height={6} horizontal /></span>
         <Knob target="master.volume" label="Master" size={28} compact />
       </div>
     </header>
@@ -123,40 +117,93 @@ function PositionDisplay() {
     if (time.current) time.current.textContent = formatTime(tick * secondsPerTick(project.tempo));
   });
   return (
-    <div className="position" title="Position: bar.beat.sixteenth, and minutes:seconds" data-testid="position">
-      <div className="bars" ref={bars}>1.1.1</div>
+    <div className="position" title="Time (minutes:seconds), and position (bar.beat.sixteenth)" data-testid="position">
       <div className="time" ref={time}>0:00.000</div>
+      <div className="bars" ref={bars}>1.1.1</div>
     </div>
   );
 }
 
+function PianoRollButton() {
+  const project = useProject();
+  const session = useSession();
+  const key = useActiveKey();
+  const pad = padOfKey(key);
+  const drums = project.channels.find((c) => c.kind === 'drums');
+  const name = pad !== null
+    ? kit?.sounds.get(drums?.kind === 'drums' ? drums.pads[pad].soundId : '')?.name ?? `Pad ${pad + 1}`
+    : project.channels.find((c) => c.id === key)?.name ?? '';
+  return (
+    <button
+      className={`btn roll-btn${session.pianoOpen ? ' on' : ''}`}
+      title={`Piano roll for ${name} (F7). Select another channel in the channel rack to switch.`}
+      aria-label="Piano roll"
+      aria-pressed={session.pianoOpen}
+      onClick={() => (session.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll())}
+      data-testid="piano-roll-button"
+    >
+      <Glyph name="piano" size={15} />
+      <span className="roll-btn-name">{name}</span>
+    </button>
+  );
+}
+
+/**
+ * Tempo: drag the number up or down (Shift for fine steps), scroll over it,
+ * or click it and type a value.
+ */
 function TempoField({ tempo }: { tempo: number }) {
   const [text, setText] = useState(String(tempo));
   const [editing, setEditing] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const drag = useRef<{ y: number; v: number; moved: boolean } | null>(null);
   useEffect(() => { if (!editing) setText(String(tempo)); }, [tempo, editing]);
 
-  const set = (v: number) => update('Change tempo', (p) => { p.tempo = clampTempo(v); }, { mergeKey: 'tempo' });
+  const set = (v: number) => update('Change tempo', (p) => { p.tempo = clampTempo(Math.round(v * 100) / 100); }, { mergeKey: 'tempo' });
   const commit = () => {
     setEditing(false);
     const v = Number(text);
     if (Number.isFinite(v) && v > 0) set(v);
     else setText(String(tempo));
   };
+  const startDrag = (e: React.PointerEvent) => {
+    if (editing || e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    drag.current = { y: e.clientY, v: tempo, moved: false };
+  };
+  const moveDrag = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const dy = d.y - e.clientY;
+    if (!d.moved && Math.abs(dy) < 3) return;
+    d.moved = true;
+    document.body.classList.add('tempo-drag');
+    // 1 BPM per 3 pixels; Shift for 0.1 BPM steps.
+    set(e.shiftKey ? d.v + Math.round(dy / 3) / 10 : Math.round(d.v + dy / 3));
+  };
+  const endDrag = () => {
+    const d = drag.current;
+    drag.current = null;
+    document.body.classList.remove('tempo-drag');
+    // A click without dragging: type a value.
+    if (d && !d.moved) { setEditing(true); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); }); }
+  };
 
   return (
-    <div className="field" title="Tempo in BPM. Type a value, drag up/down, or scroll (Shift for 0.01 steps)">
-      <label
-        style={{ cursor: 'ns-resize' }}
-        onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); drag.current = { y: e.clientY, v: tempo, moved: false }; }}
-        onPointerMove={(e) => { if (drag.current) { drag.current.moved = true; set(Math.round(drag.current.v + (drag.current.y - e.clientY) / 3)); } }}
-        onPointerUp={() => { drag.current = null; }}
-      >BPM</label>
+    <div className="field tempo" title="Tempo in BPM. Drag up/down (Shift: fine), scroll, or click to type">
+      <label>BPM</label>
       <input
+        ref={input}
         aria-label="Tempo"
-        className="num"
+        className={`num${editing ? '' : ' draggable'}`}
         value={text}
-        onFocus={(e) => { setEditing(true); e.target.select(); }}
+        readOnly={!editing}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onFocus={(e) => { if (!drag.current) { setEditing(true); e.target.select(); } }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -166,7 +213,8 @@ function TempoField({ tempo }: { tempo: number }) {
           if (e.key === 'ArrowDown') { e.preventDefault(); set(tempo - (e.shiftKey ? 0.01 : 1)); }
         }}
         onWheel={(e) => set(tempo - Math.sign(e.deltaY) * (e.shiftKey ? 0.01 : 1))}
-        style={{ width: 52 }}
+        style={{ width: 56 }}
+        data-testid="tempo"
       />
     </div>
   );
