@@ -998,6 +998,9 @@ await check('sound shaper: drag the envelope and EQ, add effects from the pack, 
   await page.getByTestId('shaper-window').getByLabel('Channel').selectOption('drums:4');
   await page.getByRole('tab', { name: 'Envelope' }).click();
   await page.getByLabel('Shape this sound').check();
+  // Measure the handle only once the envelope is on and the graph has redrawn with it.
+  await page.waitForFunction(() => !!window.__veyra.history.get().channels[0].pads[4].env);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const d = await page.locator('[data-handle="pdecay"]').boundingBox();
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
   await page.mouse.down();
