@@ -21,12 +21,19 @@ import { UpdateSaveDialog } from './Updates';
 import { DragGhost } from '../components/drag';
 import { AskDialogHost } from '../components/AskDialog';
 import { AiGlow } from '../ai/AiGlow';
+import { TooltipHost } from '../components/Tooltip';
+import { CommandBar } from './CommandBar';
 import { openPianoRoll } from '../channels';
+
+const DOCK_KEY = 'veyra.dockHeight';
+const DOCK_DEFAULT = 300;
 
 export function App() {
   const session = useSession();
   const toasts = useToasts();
-  const [dockH, setDockH] = useState(300);
+  // The divider between the timeline and the rack: drag it, double-click to reset; remembered between sessions.
+  const [dockH, setDockH] = useState(() => Number(localStorage.getItem(DOCK_KEY)) || DOCK_DEFAULT);
+  useEffect(() => { try { localStorage.setItem(DOCK_KEY, String(dockH)); } catch { /* ignore */ } }, [dockH]);
   const resizing = useRef<{ y: number; h: number } | null>(null);
 
   useEffect(() => {
@@ -41,6 +48,9 @@ export function App() {
       const el = e.target as HTMLElement;
       if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
       const mod = e.ctrlKey || e.metaKey;
+      // Text you selected (an AI answer, say) copies as text, not as a clip.
+      if (mod && ['c', 'x', 'a'].includes(e.key.toLowerCase()) && el.closest('.ai-list')) return;
+      if (mod && e.key.toLowerCase() === 'c' && !window.getSelection()?.isCollapsed) return;
       // The piano roll has its own copy, paste and delete for notes.
       if (el.closest('.roll-scroll') && mod && ['c', 'v', 'd', 'x', 'a'].includes(e.key.toLowerCase())) return;
       const k = e.key.toLowerCase();
@@ -55,6 +65,7 @@ export function App() {
         if (history.get().channels.some((c) => c.id === id && c.kind !== 'drums')) setSession({ renamingChannel: id, dock: 'rack' });
         return;
       }
+      if (mod && k === 'k') { e.preventDefault(); setSession({ commandOpen: !live.commandOpen }); return; }
       if (e.key === 'F1') { e.preventDefault(); setSession({ help: 'shortcuts' }); return; }
       if (e.code === 'Space') { e.preventDefault(); engine?.togglePlay(); }
       else if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }
@@ -87,6 +98,9 @@ export function App() {
         onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); resizing.current = { y: e.clientY, h: dockH }; }}
         onPointerMove={(e) => { if (resizing.current) setDockH(Math.min(560, Math.max(160, resizing.current.h + resizing.current.y - e.clientY))); }}
         onPointerUp={() => { resizing.current = null; }}
+        onDoubleClick={() => setDockH(DOCK_DEFAULT)}
+        title="Drag to resize. Double-click to reset."
+        data-testid="dock-resize"
         aria-hidden
       />
       <section className="dock">
@@ -110,6 +124,8 @@ export function App() {
       {session.updatePrompt && <UpdateSaveDialog />}
       <AskDialogHost />
       <AiGlow />
+      <TooltipHost />
+      {session.commandOpen && <CommandBar />}
       {session.restore && session.audioReady && (
         <div className="modal-back">
           <div className="modal" role="dialog" aria-label="Restore unsaved work" data-testid="restore-dialog">

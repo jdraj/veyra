@@ -3,6 +3,9 @@ export interface VeyraBridge {
   platform: string;
   saveProject(json: string, path: string | null, saveAs: boolean, suggestedName: string): Promise<{ path: string } | null>;
   openProject(): Promise<{ path: string; json: string } | null>;
+  /** Up to 8 project files saved or opened lately, newest first. */
+  recentProjects(): Promise<string[]>;
+  openRecent(path: string): Promise<{ path: string; json: string } | { error: string }>;
   setDirty(dirty: boolean): void;
   /** The window's X was pressed with unsaved changes; answer with quit(). */
   onCloseRequest(fn: () => void): () => void;

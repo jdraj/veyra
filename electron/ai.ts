@@ -17,7 +17,7 @@ const MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-
 /** These models can hand a declined request to another model instead of stopping. */
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
 
-const GEMINI_MODELS = new Set(['gemini-flash-latest', 'gemini-pro-latest']);
+const GEMINI_MODELS = new Set(['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest']);
 
 type Provider = 'anthropic' | 'gemini';
 const providerOf = (model: string): Provider => (GEMINI_MODELS.has(model) ? 'gemini' : 'anthropic');
@@ -161,6 +161,7 @@ function explainGemini(e: unknown): string {
   if (e instanceof GeminiError) {
     if (e.status === 400 && /api key/i.test(e.message)) return 'Google refused the API key. Check it in AI settings, or paste a new one.';
     if (e.status === 401 || e.status === 403) return 'Google refused the API key, or it is not allowed to use this model.';
+    if (e.status === 503 || (e.status >= 500 && e.status < 600)) return 'Google\'s Gemini servers are overloaded right now (common on the free tier at busy times). Veyra waited and retried, and tried the lighter Gemini models too. Try again in a few minutes, or switch to a Claude model in AI settings.';
     if (e.status === 429) return 'Your Gemini key hit its limit for now (the free tier allows a few requests a minute). Wait a minute and try again.';
     if (e.status === 404) return 'Google does not offer that Gemini model to this key. Try the other one in AI settings.';
     return `Gemini error ${e.status}: ${e.message}`;
@@ -203,7 +204,7 @@ function toGeminiContents(messages: AiRequest['messages']): unknown[] {
 
 /** One Gemini reply, shaped like a Claude message so the window's tool loop works the same. */
 async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
-  const json = await gemini(key, `models/${req.model}:generateContent`, {
+  const body = {
     systemInstruction: { parts: [{ text: req.system }] },
     contents: toGeminiContents(req.messages),
     tools: [{
@@ -211,7 +212,9 @@ async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
     }],
     toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
     generationConfig: { maxOutputTokens: 16000 },
-  }, signal);
+  };
+  const { json, model } = await geminiWithRetry(key, req.model, body, signal);
+  const notice = model !== req.model ? `${GEMINI_NAMES[req.model] ?? req.model} was busy, so ${GEMINI_NAMES[model] ?? model} answered.` : undefined;
   const cand = json?.candidates?.[0];
   const raw = cand?.content ?? { role: 'model', parts: [] };
   const content: any[] = [];
@@ -231,5 +234,36 @@ async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
     stop_reason,
     usage: { input_tokens: u.promptTokenCount ?? 0, output_tokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) },
     raw: { role: 'model', parts: raw.parts ?? [] },
+    ...(notice ? { notice } : {}),
   };
+}
+
+const GEMINI_NAMES: Record<string, string> = {
+  'gemini-pro-latest': 'Gemini Pro', 'gemini-flash-latest': 'Gemini Flash', 'gemini-flash-lite-latest': 'Gemini Flash Lite',
+};
+/** Where to go when a model is overloaded: from the busiest to the lightest. */
+const GEMINI_FALLBACK: Record<string, string> = { 'gemini-pro-latest': 'gemini-flash-latest', 'gemini-flash-latest': 'gemini-flash-lite-latest' };
+/** "High demand" (503) and brief server errors pass if you wait a moment; this waits up to about 10 s per model. */
+const BUSY_WAITS_MS = [1500, 3500, 6000];
+const isBusy = (e: unknown) => e instanceof GeminiError && (e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504);
+
+async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal): Promise<{ json: any; model: string }> {
+  let model = first;
+  for (;;) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return { json: await gemini(key, `models/${model}:generateContent`, body, signal), model };
+      } catch (e) {
+        if (!isBusy(e) || signal.aborted) throw e;
+        if (attempt >= BUSY_WAITS_MS.length) {
+          const next = GEMINI_FALLBACK[model];
+          if (!next) throw new GeminiError(503, 'busy');
+          model = next;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, BUSY_WAITS_MS[attempt] * (0.8 + Math.random() * 0.4)));
+        if (signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
+      }
+    }
+  }
 }

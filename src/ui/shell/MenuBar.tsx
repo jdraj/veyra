@@ -3,7 +3,7 @@ import { clearPadInPattern, removePadFromRack, copyClip, deleteClip, duplicateCl
 import { addChannelMenuAt } from '../sequencer/ChannelRack';
 import { Glyph, Icon, Logo } from '../components/icons';
 import { bridge } from '../platform';
-import { AUTOSAVE_FILE_MINUTES, engine, history, newProject, openProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
+import { AUTOSAVE_FILE_MINUTES, engine, history, newProject, openProject, openRecentProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
 import { deleteChannel, duplicateChannel, openPianoRoll } from '../channels';
 import { isInstrument, padOfKey } from '../../project/model';
 
@@ -20,6 +20,7 @@ interface Entry {
   checked?: boolean;
   /** A second level that opens to the side on hover. */
   sub?: Entry[];
+  title?: string;
 }
 type Item = Entry | 'sep';
 interface Menu { id: string; label: string; items: () => Item[] }
@@ -28,6 +29,9 @@ export function MenuBar() {
   const meta = useHistoryMeta();
   const s = useSession();
   const [open, setOpen] = useState<string | null>(null);
+  // Recent project files, read fresh each time the File menu opens.
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => { if (open === 'file' && bridge?.recentProjects) void bridge.recentProjects().then(setRecent); }, [open]);
   const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -65,6 +69,10 @@ export function MenuBar() {
       id: 'file', label: 'File', items: () => [
         { label: 'New project', keys: 'Ctrl+N', run: newProject },
         { label: 'Open...', keys: 'Ctrl+O', run: () => void openProject() },
+        ...(bridge ? [{
+          label: 'Open recent', disabled: !recent.length,
+          sub: recent.map((f) => ({ label: f.split(/[\\/]/).pop()!.replace(/\.veyra$/i, ''), title: f, run: () => void openRecentProject(f) })),
+        }] : []),
         'sep',
         { label: 'Save', keys: 'Ctrl+S', run: () => void saveProject(false) },
         { label: 'Save as...', keys: 'Ctrl+Shift+S', run: () => void saveProject(true) },
@@ -112,6 +120,7 @@ export function MenuBar() {
     },
     {
       id: 'help', label: 'Help', items: () => [
+        { label: 'Command bar (find any action)', keys: 'Ctrl+K', run: () => setSession({ commandOpen: true }) },
         { label: 'Keyboard shortcuts', keys: 'F1', run: () => setSession({ help: 'shortcuts' }) },
         ...(bridge?.updates ? [{ label: 'Check for updates', run: () => void bridge!.updates.check() }] : []),
         'sep',
@@ -157,6 +166,7 @@ const SHORTCUTS: [string, string][] = [
   ['R', 'Record'],
   ['L', 'Loop on/off'],
   ['M', 'Metronome on/off'],
+  ['Ctrl+K', 'Command bar: type to find any action'],
   ['F4', 'AI assistant'],
   ['F7', 'Piano roll'],
   ['F8', 'Sound shaper: envelope, EQ and effects'],
@@ -213,6 +223,7 @@ function MenuEntry({ it, close }: { it: Entry; close: () => void }) {
   const [subOpen, setSubOpen] = useState(false);
   const timer = useRef<number>(0);
   const hover = (on: boolean) => {
+    if (it.disabled) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setSubOpen(on), on ? 60 : 180);
   };
@@ -238,7 +249,7 @@ function MenuEntry({ it, close }: { it: Entry; close: () => void }) {
       {subOpen && (
         <div className="menubar-drop sub" role="menu">
           {it.sub.map((x) => (
-            <button key={x.label} role="menuitem" disabled={x.disabled} onClick={() => { close(); x.run?.(); }}>
+            <button key={x.title ?? x.label} role="menuitem" title={x.title} disabled={x.disabled} onClick={() => { close(); x.run?.(); }}>
               <span className="check" />
               <span className="label">{x.label}</span>
             </button>
