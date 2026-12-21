@@ -90,6 +90,7 @@ export function MenuBar() {
     {
       id: 'view', label: 'View', items: () => [
         { label: 'Piano roll', keys: 'F7', run: () => (s.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll()), checked: s.pianoOpen },
+        { label: 'AI assistant', keys: 'F4', run: () => setSession({ aiOpen: !s.aiOpen }), checked: s.aiOpen },
         { label: 'Sound shaper (envelope, EQ, effects)', keys: 'F8', run: () => setSession({ shaperOpen: !s.shaperOpen }), checked: s.shaperOpen },
         'sep',
         { label: 'Channel rack', keys: 'F6', run: dock('rack'), checked: s.dock === 'rack' },
@@ -157,6 +158,7 @@ const SHORTCUTS: [string, string][] = [
   ['R', 'Record'],
   ['L', 'Loop on/off'],
   ['M', 'Metronome on/off'],
+  ['F4', 'AI assistant'],
   ['F7', 'Piano roll'],
   ['F8', 'Sound shaper: envelope, EQ and effects'],
   ['F6 / F9', 'Channel rack / Mixer'],

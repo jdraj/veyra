@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-/** The only doorway from the app to the computer: project and audio files, autosave and updates. */
+/** The only doorway from the app to the computer: project and audio files, autosave, updates and the AI assistant. */
 contextBridge.exposeInMainWorld('veyra', {
   platform: process.platform,
   saveProject: (json: string, path: string | null, saveAs: boolean, suggestedName: string) =>
@@ -14,6 +14,14 @@ contextBridge.exposeInMainWorld('veyra', {
     clear: () => ipcRenderer.invoke('autosave:clear'),
   },
   version: () => ipcRenderer.invoke('app:version'),
+  // The AI assistant. The API key goes in once and never comes back out.
+  ai: {
+    status: () => ipcRenderer.invoke('ai:status'),
+    setKey: (key: string) => ipcRenderer.invoke('ai:setKey', key),
+    removeKey: () => ipcRenderer.invoke('ai:removeKey'),
+    send: (req: unknown) => ipcRenderer.invoke('ai:send', req),
+    cancel: () => ipcRenderer.invoke('ai:cancel'),
+  },
   updates: {
     status: () => ipcRenderer.invoke('update:status'),
     check: () => ipcRenderer.invoke('update:check'),

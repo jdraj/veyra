@@ -41,20 +41,23 @@ export function ownerName(p: Project, owner: string, soundName?: (soundId: strin
   return findChannel(p, owner)?.name ?? owner;
 }
 
+/** Change an owner's effect list in a project draft (no undo step of its own). */
+export function editEffects(p: Project, owner: string, recipe: (fx: Effect[]) => Effect[] | void): void {
+  const pad = padOfKey(owner);
+  if (pad !== null) {
+    const pd = drumsOf(p)?.pads[pad];
+    if (!pd) return;
+    const list = pd.effects ?? [];
+    const out = recipe(list) ?? list;
+    if (out.length) pd.effects = out; else delete pd.effects;
+    return;
+  }
+  const c = findChannel(p, owner);
+  if (c) c.effects = recipe(c.effects) ?? c.effects;
+}
+
 function withEffects(label: string, owner: string, recipe: (fx: Effect[]) => Effect[] | void, mergeKey?: string): void {
-  update(label, (p) => {
-    const pad = padOfKey(owner);
-    if (pad !== null) {
-      const pd = drumsOf(p)?.pads[pad];
-      if (!pd) return;
-      const list = pd.effects ?? [];
-      const out = recipe(list) ?? list;
-      if (out.length) pd.effects = out; else delete pd.effects;
-      return;
-    }
-    const c = findChannel(p, owner);
-    if (c) c.effects = recipe(c.effects) ?? c.effects;
-  }, mergeKey ? { mergeKey } : undefined);
+  update(label, (p) => editEffects(p, owner, recipe), mergeKey ? { mergeKey } : undefined);
 }
 
 function roomFor(owner: string, count: number): boolean {
@@ -127,17 +130,20 @@ export function eqOf(p: Project, target: string): EqSettings {
   return findChannel(p, target)?.eq ?? defaultEq();
 }
 
+/** Change a target's EQ in a project draft. */
+export function applyEq(p: Project, target: string, patch: Partial<EqSettings>): void {
+  const pad = padOfKey(target);
+  if (pad !== null) {
+    const d = drumsOf(p);
+    if (d?.pads[pad]) d.pads[pad].eq = clampEq({ ...(d.pads[pad].eq ?? defaultEq()), ...patch });
+    return;
+  }
+  const c = findChannel(p, target);
+  if (c) c.eq = clampEq({ ...c.eq, ...patch });
+}
+
 export function setEq(target: string, patch: Partial<EqSettings>, mergeKey?: string): void {
-  update('Change EQ', (p) => {
-    const pad = padOfKey(target);
-    if (pad !== null) {
-      const d = drumsOf(p);
-      if (d?.pads[pad]) d.pads[pad].eq = clampEq({ ...(d.pads[pad].eq ?? defaultEq()), ...patch });
-      return;
-    }
-    const c = findChannel(p, target);
-    if (c) c.eq = clampEq({ ...c.eq, ...patch });
-  }, mergeKey ? { mergeKey } : undefined);
+  update('Change EQ', (p) => applyEq(p, target, patch), mergeKey ? { mergeKey } : undefined);
 }
 
 export function resetEq(target: string): void {
@@ -181,8 +187,9 @@ export function shapeOf(p: Project, target: string): Shape | null {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-export function setShape(target: string, patch: Partial<Shape>, mergeKey?: string): void {
-  update('Shape sound', (p) => {
+/** Change a target's envelope (and a drum sound's tuning) in a project draft. */
+export function applyShape(p: Project, target: string, patch: Partial<Shape>): void {
+  {
     const pad = padOfKey(target);
     if (pad !== null) {
       const pd = drumsOf(p)?.pads[pad];
@@ -213,5 +220,9 @@ export function setShape(target: string, patch: Partial<Shape>, mergeKey?: strin
       if (patch.sustain !== undefined) c.params.sustain = clamp(patch.sustain, 0, 1);
       if (patch.release !== undefined) c.params.release = clamp(patch.release, 0.01, 8);
     }
-  }, mergeKey ? { mergeKey } : undefined);
+  }
+}
+
+export function setShape(target: string, patch: Partial<Shape>, mergeKey?: string): void {
+  update('Shape sound', (p) => applyShape(p, target, patch), mergeKey ? { mergeKey } : undefined);
 }

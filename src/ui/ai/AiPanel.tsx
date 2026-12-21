@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { FloatWindow } from '../components/FloatWindow';
+import { Glyph } from '../components/icons';
+import { bridge } from '../platform';
+import { activeKey, kit, setSession, useProject, useSession } from '../state';
+import { focusName } from '../../ai/describe';
+import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+
+const MODEL_KEY = 'veyra.aiModel';
+const loadModel = (): AiModel => {
+  const m = localStorage.getItem(MODEL_KEY);
+  return (AI_MODELS.find((x) => x.id === m)?.id ?? 'claude-opus-5-5');
+};
+const soundName = (id: string) => kit?.sounds.get(id)?.name;
+const money = (usd: number) => (usd < 0.01 ? 'under 1 cent' : usd < 1 ? `about ${Math.round(usd * 100)} cents` : `about $${usd.toFixed(2)}`);
+
+/**
+ * The AI assistant window (F4). One chat for the whole app: the focus chip
+ * follows the selected sound or channel, or covers the whole song.
+ */
+export function AiPanel() {
+  const project = useProject();
+  const s = useSession();
+  const ai = useSyncExternalStore(aiStore.subscribe, aiStore.get);
+  const [scope, setScope] = useState<'focus' | 'song'>('focus');
+  const [model, setModel] = useState<AiModel>(loadModel);
+  const [text, setText] = useState('');
+  const [keyState, setKeyState] = useState<{ hasKey: boolean; canEncrypt: boolean } | null>(null);
+  const [settings, setSettings] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+
+  const desktop = !!bridge?.ai;
+  useEffect(() => {
+    if (desktop) void bridge!.ai.status().then((st) => { setKeyState(st); if (!st.hasKey) setSettings(true); });
+  }, [desktop]);
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [ai.items.length, ai.busy, ai.live?.length]);
+  useEffect(() => { try { localStorage.setItem(MODEL_KEY, model); } catch { /* ignore */ } }, [model]);
+
+  const target = activeKey(project, s.selectedChannel);
+  const focus = scope === 'song' ? null : target;
+  const focusLabel = focusName(project, target, soundName);
+  const ready = aiAvailable() && (!desktop || keyState?.hasKey);
+  const submit = () => {
+    if (!text.trim() || ai.busy) return;
+    void askAi(text, focus, model);
+    setText('');
+  };
+
+  return (
+    <FloatWindow
+      store="veyra.aiWindow.v1"
+      defaultBox={() => ({ x: 24, y: 90, w: 420, h: 520 })}
+      minW={340}
+      minH={320}
+      label="AI assistant"
+      icon="sparkle"
+      onClose={() => setSession({ aiOpen: false })}
+      onKeyDown={(e) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('select,textarea,input')) setSession({ aiOpen: false }); }}
+      testId="ai-window"
+      title={<>
+        <div className="seg ai-scope" role="group" aria-label="What the assistant works on">
+          <button className={scope === 'focus' ? 'on' : ''} aria-pressed={scope === 'focus'} onClick={() => setScope('focus')} title="Work on the selected sound or channel (click a name in the channel rack to change it)" data-testid="ai-focus">
+            Focus: {focusLabel}
+          </button>
+          <button className={scope === 'song' ? 'on' : ''} aria-pressed={scope === 'song'} onClick={() => setScope('song')}>Whole song</button>
+        </div>
+        <button className={`icon-btn${settings ? ' on' : ''}`} aria-label="AI settings" title="AI settings: your API key and model" onClick={() => setSettings((v) => !v)} disabled={!desktop}>
+          <Glyph name="pencil" size={13} />
+        </button>
+      </>}
+    >
+      <div className="ai">
+        {!aiAvailable() ? (
+          <div className="ai-note">The AI assistant works in the Veyra desktop app, where your API key can be stored safely.</div>
+        ) : settings && desktop ? (
+          <AiSettings state={keyState} model={model} setModel={setModel} onChange={(st) => { setKeyState(st); if (st.hasKey) setSettings(false); }} />
+        ) : (
+          <>
+            <div className="ai-list" ref={list} aria-live="polite" data-testid="ai-messages">
+              {!ai.items.length && !ai.busy && (
+                <div className="ai-note">
+                  Ask for a change in your own words, like <i>"make the kick punchier"</i>, <i>"the pad is too bright"</i> or <i>"give the lead some space"</i>.
+                  The assistant uses Veyra's own controls (EQ, envelope, effects, mixer) and never changes your notes. Everything it does is one undo step.
+                </div>
+              )}
+              {ai.items.map((m, i) => (
+                <div key={i} className={`ai-msg ${m.role}`}>
+                  {m.text}
+                  {!!m.changes?.length && <ul className="ai-changes">{m.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
+                </div>
+              ))}
+              {ai.busy && (
+                <div className="ai-msg assistant working">
+                  Working on it...
+                  {!!ai.live?.length && <ul className="ai-changes">{ai.live.map((c) => <li key={c}>{c}</li>)}</ul>}
+                </div>
+              )}
+            </div>
+            {ai.pending && (
+              <div className="ai-pending" data-testid="ai-pending">
+                <span>Listen, then keep it or undo it all.</span>
+                <button className="btn small" onClick={undoAi} data-testid="ai-undo">Undo</button>
+                <button className="btn small on" onClick={keepAi} data-testid="ai-keep">Keep</button>
+              </div>
+            )}
+            <div className="ai-input">
+              <textarea
+                value={text}
+                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Add your API key in AI settings first'}
+                disabled={!ready}
+                rows={2}
+                aria-label="Message to the AI assistant"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
+                data-testid="ai-input"
+              />
+              {ai.busy
+                ? <button className="btn" onClick={stopAi}>Stop</button>
+                : <button className="btn on" onClick={submit} disabled={!ready || !text.trim()} data-testid="ai-send">Send</button>}
+            </div>
+            <div className="ai-foot">
+              <span title="An estimate from Anthropic's list prices. Your Anthropic console shows the exact amount.">This chat: {money(ai.cost)}</span>
+              <button className="link" onClick={clearChat} disabled={ai.busy || !ai.items.length}>New chat</button>
+            </div>
+          </>
+        )}
+      </div>
+    </FloatWindow>
+  );
+}
+
+function AiSettings({ state, model, setModel, onChange }: {
+  state: { hasKey: boolean; canEncrypt: boolean } | null;
+  model: AiModel;
+  setModel: (m: AiModel) => void;
+  onChange: (s: { hasKey: boolean; canEncrypt: boolean }) => void;
+}) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    const r = await bridge!.ai.setKey(key);
+    setBusy(false);
+    if (r.ok) { setKey(''); onChange(await bridge!.ai.status()); } else setMsg(r.error ?? 'That did not work.');
+  };
+  const remove = async () => { await bridge!.ai.removeKey(); onChange(await bridge!.ai.status()); setMsg('Key removed from this PC.'); };
+  return (
+    <div className="ai-settings">
+      <h4>Your Anthropic API key</h4>
+      {state?.hasKey ? (
+        <p>A key is saved on this PC. <button className="link" onClick={() => void remove()}>Remove it</button></p>
+      ) : (
+        <p>Create a key at console.anthropic.com (API keys), and set a monthly spend limit there. Then paste it here.</p>
+      )}
+      <div className="ai-key">
+        <input type="password" value={key} placeholder={state?.hasKey ? 'Paste a new key to replace it' : 'sk-ant-...'} onChange={(e) => setKey(e.target.value)} aria-label="API key" autoComplete="off" spellCheck={false} />
+        <button className="btn on" disabled={!key.trim() || busy} onClick={() => void save()}>{busy ? 'Checking...' : 'Check and save'}</button>
+      </div>
+      {msg && <p className="ai-msg-line">{msg}</p>}
+      <p className="ai-small">
+        The key is encrypted by Windows and kept only on this PC. It never goes into project files, autosaves or exports. Requests go straight from
+        this PC to Anthropic. They contain your project's settings (names, knob values, effects) and your message, never audio.
+      </p>
+      <h4>Model</h4>
+      <select value={model} onChange={(e) => setModel(e.target.value as AiModel)} aria-label="AI model">
+        {AI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}: {m.blurb} (${m.input} / ${m.output} per million tokens)</option>)}
+      </select>
+      <p className="ai-small">You pay Anthropic directly for what you use. A typical tweak costs a few cents with Opus, less with Sonnet or Haiku.</p>
+    </div>
+  );
+}

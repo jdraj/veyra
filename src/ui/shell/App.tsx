@@ -8,6 +8,7 @@ import { MidiPanel } from '../midi/MidiPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
 import { PianoRollWindow } from '../pianoroll/PianoRollWindow';
 import { SoundShaper } from '../shaper/SoundShaper';
+import { AiPanel } from '../ai/AiPanel';
 import { Mixer } from '../mixer/Mixer';
 import { ExportDialog } from '../export/ExportDialog';
 import { copyClip, deleteClip, duplicateClip, pasteClip, setRecording } from '../actions';
@@ -45,6 +46,7 @@ export function App() {
       if (e.key === 'F8') { e.preventDefault(); setSession({ shaperOpen: !session.shaperOpen }); return; }
       if (e.key === 'F6') { e.preventDefault(); setSession({ dock: 'rack' }); return; }
       if (e.key === 'F9') { e.preventDefault(); setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); return; }
+      if (e.key === 'F4') { e.preventDefault(); setSession({ aiOpen: !live.aiOpen }); return; }
       if (e.key === 'F2') {
         e.preventDefault();
         const id = live.selectedChannel;
@@ -98,6 +100,7 @@ export function App() {
 
       {session.pianoOpen && <PianoRollWindow />}
       {session.shaperOpen && <SoundShaper />}
+      {session.aiOpen && <AiPanel />}
       <HelpDialog />
       <DragGhost />
       <ContextMenuHost />

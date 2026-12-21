@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { autoUpdater } from 'electron-updater';
+import { registerAi } from './ai';
 
 /**
  * Veyra's desktop shell. It opens the window, serves the app from disk over a
@@ -75,6 +76,8 @@ app.whenReady().then(() => {
   const allowed = new Set(['midi', 'midiSysex', 'media']);
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+
+  registerAi();
 
   ipcMain.handle('project:save', async (_e, json: string, filePath: string | null, saveAs: boolean, suggestedName: string) => {
     let target = filePath;
