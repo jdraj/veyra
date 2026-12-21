@@ -9,7 +9,7 @@ import type { Effect } from './effects';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 7;
+export const PROJECT_VERSION = 8;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -111,6 +111,8 @@ export interface DrumPad {
   eq?: EqSettings;
   /** Effects on just this sound, before the drum channel's own (missing = none). */
   effects?: Effect[];
+  /** Taken out of the channel rack (its MPK pad still plays it). Missing = shown. */
+  hidden?: boolean;
 }
 
 export const PAD_ENV_DEFAULT: PadEnvelope = { attack: 0, hold: 0.25, decay: 0.4 };
@@ -350,7 +352,8 @@ export function createDefaultProject(): Project {
         id: 'drums', name: 'Drums', kind: 'drums', kitId: STARTER_KIT_ID,
         volume: 0.8, pan: 0, mute: false, solo: false,
         eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0, delay: 0 }, effects: [],
-        pads: STARTER_PAD_ORDER.map((soundId) => ({ soundId, gain: 0.9 })),
+        // The rack starts with the first 8 sounds; the other 8 can be added from "Add channel".
+        pads: STARTER_PAD_ORDER.map((soundId, i) => (i < 8 ? { soundId, gain: 0.9 } : { soundId, gain: 0.9, hidden: true })),
       },
       {
         id: 'synth', name: 'Synth', kind: 'synth',
@@ -385,4 +388,10 @@ export function faderToGain(pos: number): number {
 
 export function faderToDb(pos: number): number {
   return pos <= 0 ? -Infinity : 40 * Math.log10(pos / 0.8);
+}
+
+/** Whether a drum sound has steps or piano roll notes in any pattern. */
+export function padUsed(p: Project, pad: number): boolean {
+  const key = padNoteKey(pad);
+  return p.patterns.some((pt) => pt.rows[pad]?.some((v) => v > 0) || !!pt.notes[key]?.length);
 }

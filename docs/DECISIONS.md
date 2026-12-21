@@ -337,3 +337,11 @@ part-way through when playback starts or jumps into them. For now they play
 into the master; a proper audio track strip comes with phase 5 recording.
 Copy, paste, duplicate, move, right-click delete and track mute work the same
 as for pattern clips.
+
+## 35. Removable drum rows, capped previews, motion, Veyra's own prompts
+
+- **Drum sounds can leave the rack** (`DrumPad.hidden`, project format 8). The drum channel still has 16 sounds because the MPK has 16 pads, so "removing" one hides its row and clears its steps and notes in every pattern, like deleting an instrument channel. Hiding instead of deleting keeps the pad mapping stable and makes Ctrl+Z and "Add channel" simple. A hidden sound that a pattern still uses (a beat set, a recording) shows anyway, so nothing that plays is ever invisible. Older files hide sounds 9-16 that no pattern uses, which is exactly what the old rack showed, so they open looking the same; the "Show all 16" button went away.
+- **Right-drag erases.** Erasing happens on pointer down, so the right button paints zeros the way the left paints steps. Painting skips cells that are already in the target state so a drag doesn't fight itself.
+- **Previews stop at 5 s** (`PREVIEW_SECONDS`), with an 8 ms fade in and a 0.6 s fade out, but only when the sample is longer than that: drum hits keep their attack. Rack previews go through the drum sampler (so the sound's own envelope, tuning and EQ are heard) as a pitched one-voice note, which also means a new click cuts the last one. Stop silences previews. MPK pad hits and playback are untouched.
+- **Motion is small and quick** (90-180 ms): steps, rack rows, toasts, dialogs, button presses in CSS; timeline clips in the canvas, which notices clips that appear or vanish between frames. More than 6 at once (opening a project, a big undo) doesn't animate. `prefers-reduced-motion` turns it off. The piano roll is drawn on demand rather than every frame, so its notes don't animate yet.
+- **Veyra asks its own questions** (`ask()` in AskDialog). The main process no longer shows a Windows message box on close: it cancels the close and asks the page, which answers with `app:quit` (discard also deletes the recovery copy, as before). If the page has crashed, the window closes without asking so you're never stuck.

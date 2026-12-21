@@ -27,6 +27,9 @@ export interface PitchedHit {
   pitch: number;
   /** When the note ends; the sound is faded out there. */
   end: number;
+  /** Fade-in and fade-out in seconds (missing = a click-free few ms out, no fade in). */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 /** A pad's decay falls by this many time constants (about -43 dB), the same curve the Sound shaper draws. */
@@ -108,12 +111,26 @@ export class DrumSampler {
         src.stop(end);
       }
     }
+    if (pitched?.fadeIn && pitched.end < end) {
+      amp.gain.cancelScheduledValues(t);
+      amp.gain.setValueAtTime(0, t);
+      amp.gain.linearRampToValueAtTime(peak, t + pitched.fadeIn);
+    }
     if (pitched && pitched.end < end) {
       const at = Math.max(t, pitched.end);
-      hold(amp.gain, at);
-      amp.gain.setTargetAtTime(0, at, 0.012);
-      src.stop(at + 0.08);
-      end = at + 0.08;
+      if (pitched.fadeOut) {
+        // A long, even fade that is silent by `end`.
+        const from = Math.max(t + (pitched.fadeIn ?? 0), at - pitched.fadeOut);
+        amp.gain.setValueAtTime(peak, from);
+        amp.gain.linearRampToValueAtTime(0, at);
+        src.stop(at + 0.01);
+        end = at + 0.01;
+      } else {
+        hold(amp.gain, at);
+        amp.gain.setTargetAtTime(0, at, 0.012);
+        src.stop(at + 0.08);
+        end = at + 0.08;
+      }
     }
     const voice: Voice = { src, amp, pad, end, pitched: !!pitched };
     this.voices.push(voice);

@@ -196,8 +196,10 @@ await check('save downloads a project file that opens again', async () => {
   const saved = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(saved.format, 'veyra-project');
   await page.evaluate(() => window.__veyra.history.apply('x', (p) => { p.tempo = 99; }));
-  page.once('dialog', (d) => d.accept());
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  // Veyra asks in its own box first; "Don't save" goes on to open.
+  await page.keyboard.press('Control+o');
+  await page.getByTestId('discard-dialog').waitFor();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Don\'t save' }).click()]);
   await chooser.setFiles(path);
   await page.waitForFunction(() => window.__veyra.history.get().tempo === 120);
 });
@@ -617,7 +619,7 @@ await check('copy and paste a clip: it lands at the start of the next bar on the
   assert.equal(await page.evaluate(() => window.__veyra.history.get().clips.length), 4);
 });
 
-await check('channel rack right-click: removes a step, clears a drum sound, deletes a channel; F2 renames', async () => {
+await check('channel rack right-click: removes a step, removes a drum sound (and Add channel brings it back), deletes a channel; F2 renames', async () => {
   await page.getByRole('tab', { name: 'Channel Rack' }).click();
   await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
     const pat = p.patterns.find((x) => x.id === p.currentPatternId);
@@ -628,9 +630,35 @@ await check('channel rack right-click: removes a step, clears a drum sound, dele
   assert.equal((await rows())[0][4], 0);
   assert.equal((await rows())[0][0], 100);
   assert.equal(await page.getByRole('menu').count(), 0);
+  // Right-drag erases a run of steps.
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+    for (let i = 8; i < 12; i++) pat.rows[2][i] = 100;
+  }));
+  const a = await page.getByTestId('step-3-9').boundingBox(), b = await page.getByTestId('step-3-12').boundingBox();
+  await page.mouse.move(a.x + 5, a.y + 5);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(b.x + 5, b.y + 5, { steps: 6 });
+  await page.mouse.up({ button: 'right' });
+  assert.deepEqual((await rows())[2].slice(8, 12), [0, 0, 0, 0], 'right-drag erased the run');
+  assert.equal(await page.getByRole('menu').count(), 0);
+  // Right-click a drum sound's name: it leaves the rack, steps and all (the kick too).
   await page.getByTestId('rack-name-2').click({ button: 'right' });
+  await page.getByTestId('rack-name-2').waitFor({ state: 'detached' });
   assert.ok((await rows())[1].every((v) => v === 0));
   assert.equal((await rows())[0][0], 100, 'other sounds untouched');
+  await page.getByTestId('rack-name-1').click({ button: 'right' });
+  await page.getByTestId('rack-name-1').waitFor({ state: 'detached' });
+  const hidden = await page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.kind === 'drums').pads.map((p) => !!p.hidden));
+  assert.deepEqual(hidden.slice(0, 3), [true, true, false]);
+  // "Add channel" lists the removed drum sounds and puts one back.
+  await page.getByTestId('add-channel').click();
+  await page.getByRole('menuitem', { name: /^Drum: / }).first().click();
+  await page.getByTestId('rack-name-1').waitFor();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.getByTestId('rack-name-2').waitFor();
   // F2 renames the selected instrument channel.
   await page.getByTestId('add-channel').click();
   await page.getByRole('menuitem', { name: 'Grand Piano' }).click();
@@ -641,7 +669,7 @@ await check('channel rack right-click: removes a step, clears a drum sound, dele
   await input.press('Enter');
   assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i).name, id), 'Keys');
   await page.getByTestId(`channel-name-${id}`).click({ button: 'right' });
-  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.some((c) => c.id === i), id), false);
+  await page.waitForFunction((i) => !window.__veyra.history.get().channels.some((c) => c.id === i), id);
   assert.equal(await page.getByRole('menu').count(), 0);
 });
 

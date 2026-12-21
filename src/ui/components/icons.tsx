@@ -40,6 +40,9 @@ export const Icon = {
   pencil: () => <svg {...P}><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5v-3zM9 4l3 3" /></svg>,
   select: () => <svg {...P}><path d="M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11" /><path d="M6.5 6.5h3v3h-3z" fill="currentColor" stroke="none" /></svg>,
   shaper: () => <svg {...P}><path d="M2 13 4.5 3 8 8.5h3.5L14 13" /><circle cx="4.5" cy="3" r="1" fill="currentColor" /><circle cx="8" cy="8.5" r="1" fill="currentColor" /></svg>,
+  // Play modes: a row of steps that loops, and clips laid out along a timeline.
+  pattern: () => <svg {...P}><rect x="2" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><rect x="5.5" y="6" width="2.5" height="4" rx=".6" /><rect x="9" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><path d="M13.5 5.5v5M2 3h9.5l-1.5-1.3M2 13h11.5" /></svg>,
+  song: () => <svg {...P}><path d="M2 2.5v11" /><rect x="4" y="3" width="5" height="2.6" rx=".7" fill="currentColor" stroke="none" /><rect x="7" y="6.7" width="6.5" height="2.6" rx=".7" /><rect x="4" y="10.4" width="8" height="2.6" rx=".7" fill="currentColor" stroke="none" /></svg>,
   help: () => <svg {...P}><circle cx="8" cy="8" r="6" /><path d="M6.3 6.2a1.8 1.8 0 0 1 3.4.6c0 1.2-1.7 1.4-1.7 2.6M8 11.5v.01" /></svg>,
 };
 

@@ -68,7 +68,7 @@ export function EnvelopeGraph({ target }: { target: string }) {
 
   const audition = () => {
     if (!engine || engine.isPlaying) return;
-    if (pad !== null) engine.triggerPad(pad, 0.9);
+    if (pad !== null) engine.previewPad(pad, 0.9);
     else {
       noteOnLive(60, 0.8);
       setTimeout(() => noteOffLive(60), Math.min(1500, (shape.attack + shape.decay) * 1000 + 250));

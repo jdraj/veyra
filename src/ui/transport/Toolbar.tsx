@@ -25,8 +25,8 @@ export function Toolbar() {
       <div className="sep" />
 
       <div className="seg" role="group" aria-label="Play mode" title="Pattern: loop the selected pattern. Song: play the timeline.">
-        <button className={session.playMode === 'pattern' ? 'on' : ''} aria-pressed={session.playMode === 'pattern'} onClick={() => setPlayMode('pattern')} style={{ height: 30 }}>Pattern</button>
-        <button className={session.playMode === 'song' ? 'on' : ''} aria-pressed={session.playMode === 'song'} onClick={() => setPlayMode('song')} style={{ height: 30 }}>Song</button>
+        <button className={session.playMode === 'pattern' ? 'on' : ''} aria-pressed={session.playMode === 'pattern'} onClick={() => setPlayMode('pattern')} style={{ height: 30 }}><Glyph name="pattern" size={14} />Pattern</button>
+        <button className={session.playMode === 'song' ? 'on' : ''} aria-pressed={session.playMode === 'song'} onClick={() => setPlayMode('song')} style={{ height: 30 }}><Glyph name="song" size={14} />Song</button>
       </div>
 
       <div className="group">

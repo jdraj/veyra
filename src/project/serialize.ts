@@ -1,5 +1,5 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type AudioClip, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
+import { padOfKey, padUsed, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type AudioClip, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
 import { isScaleId } from './scales';
 import { parseEffects } from './effects';
 
@@ -152,6 +152,7 @@ export function parseProject(text: string): ParseResult {
       if (rp?.eq && typeof rp.eq === 'object') pad.eq = parseEq(rp.eq, `Pad ${i + 1}`);
       const fx = parseEffects(rp?.effects);
       if (fx.length) pad.effects = fx;
+      if (rp?.hidden === true) pad.hidden = true;
       return pad;
     });
     p.channels.push({ ...drumsDef, ...common(rd, drumsDef), kitId: typeof rd.kitId === 'string' ? rd.kitId : drumsDef.kitId, pads });
@@ -280,6 +281,12 @@ export function parseProject(text: string): ParseResult {
       if (pad !== null && pad < 16) continue;
       delete pat.notes[k];
     }
+  }
+  // Version 8 lets drum sounds leave the rack. Older files showed the first 8
+  // and any other sound in use, so they open looking the same.
+  if (raw.version < 8) {
+    const d = p.channels.find((c): c is DrumChannel => c.kind === 'drums');
+    d?.pads.forEach((pad, i) => { if (i >= 8 && !padUsed(p, i)) pad.hidden = true; });
   }
   return { project: p, warnings };
 }

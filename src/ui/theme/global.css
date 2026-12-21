@@ -596,3 +596,37 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .ai-small { font-size: 11.5px; color: var(--text-3); }
 .ai-msg-line { color: var(--coral); }
 .icon-btn.on { color: var(--accent-2); }
+
+/* ---------- Motion: small pops when things come and go ---------- */
+.step { transition: background 120ms ease-out, opacity 120ms ease-out, transform 90ms ease-out; }
+.step:active { transform: scale(0.9); }
+.step.on { animation: step-in 170ms cubic-bezier(.2,.9,.3,1.4); }
+.step.out { animation: step-out 170ms ease-out; }
+@keyframes step-in { from { transform: scale(0.55); opacity: 0.4; } to { transform: none; } }
+@keyframes step-out { from { background: var(--accent); opacity: 0.7; } 55% { background: var(--accent); opacity: 0.25; transform: scale(0.7); } to { transform: none; } }
+.rack-row:not(.add-row) { animation: row-in 180ms ease-out; }
+.rack-row.row-out { animation: row-out 130ms ease-in forwards; pointer-events: none; }
+@keyframes row-out { to { opacity: 0; transform: translateX(-8px) scaleY(0.85); } }
+.toast { animation: toast-in 180ms cubic-bezier(.2,.9,.3,1.2); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+.modal-back { animation: fade-in 140ms ease-out; }
+.modal { animation: win-in 170ms cubic-bezier(.2,.9,.3,1.1); }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.btn, .seg button, .icon-btn { transition: background 90ms, color 90ms, border-color 90ms, transform 80ms; }
+.btn:active:not(:disabled), .seg button:active, .icon-btn:active { transform: scale(0.96); }
+.pad.hit { animation: pad-hit 160ms ease-out; }
+@keyframes pad-hit { from { transform: scale(0.95); } to { transform: none; } }
+
+/* Pattern / Song switch with icons */
+.seg button { display: inline-flex; align-items: center; gap: 5px; }
+.seg button .glyph { opacity: 0.85; }
+
+/* Veyra's own question box (close, discard, remove) */
+.modal.ask { width: 440px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); border-top: 2px solid var(--accent); }
+.ask-body { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
+.ask .actions { margin-top: 8px; }
+.ask .btn.danger:hover { color: var(--text); border-color: var(--text-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
