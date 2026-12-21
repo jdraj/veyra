@@ -6,6 +6,8 @@
 
 export interface ApplyOptions {
   mergeKey?: string;
+  /** Merge with the last step of the same `mergeKey` however long ago it was (an AI reply that runs for a while). */
+  mergeAlways?: boolean;
   /** Changes like selecting a tool: update state, skip the undo history. */
   skipHistory?: boolean;
 }
@@ -51,8 +53,9 @@ export class History<T> {
     if (!opts.skipHistory) {
       const last = this.past[this.past.length - 1];
       const t = this.now();
-      if (opts.mergeKey && last && last.mergeKey === opts.mergeKey && t - last.at < MERGE_WINDOW_MS) {
+      if (opts.mergeKey && last && last.mergeKey === opts.mergeKey && (opts.mergeAlways || t - last.at < MERGE_WINDOW_MS)) {
         last.after = draft;
+        last.label = label;
         last.at = t;
       } else {
         this.past.push({ label, before, after: draft, mergeKey: opts.mergeKey, at: t });
@@ -103,6 +106,15 @@ export class History<T> {
     this.savedRevision = this.revision;
     this.emit();
   }
+
+  /** Rename the newest undo step, if it still has this merge key. */
+  relabelLast(mergeKey: string, label: string): void {
+    const last = this.past[this.past.length - 1];
+    if (last?.mergeKey === mergeKey) { last.label = label; this.emit(); }
+  }
+
+  /** The merge key of the newest undo step, to check it is still on top. */
+  get lastMergeKey(): string | undefined { return this.past[this.past.length - 1]?.mergeKey; }
 
   get canUndo(): boolean { return this.past.length > 0; }
   get canRedo(): boolean { return this.future.length > 0; }

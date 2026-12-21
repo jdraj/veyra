@@ -11,6 +11,13 @@ export interface VeyraBridge {
     clear(): Promise<void>;
   };
   version(): Promise<string>;
+  ai: {
+    status(): Promise<{ hasKey: boolean; canEncrypt: boolean }>;
+    setKey(key: string): Promise<{ ok: boolean; error?: string }>;
+    removeKey(): Promise<{ ok: boolean }>;
+    send(req: unknown): Promise<{ ok: true; message: unknown } | { ok: false; error: string }>;
+    cancel(): Promise<void>;
+  };
   updates: {
     status(): Promise<UpdateStatus>;
     check(): Promise<UpdateStatus>;

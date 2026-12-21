@@ -986,6 +986,45 @@ await check('drag a filter from the effects pack onto one drum sound', async () 
   await page.getByLabel('Search the browser').fill('');
 });
 
+await check('AI assistant: works on the focused sound through Veyra tools; one undo step', async () => {
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      const usage = { input_tokens: 3000, output_tokens: 200 };
+      if (window.__aiRequests.length === 1) {
+        return { ok: true, message: { content: [{ type: 'text', text: 'Adding low end.' }, { type: 'tool_use', id: 't1', name: 'set_eq', input: { target: 'drums:0', low_db: 5, low_hz: 60 } }, { type: 'tool_use', id: 't2', name: 'set_tuning', input: { target: 'drums:0', semitones: -2 } }], stop_reason: 'tool_use', usage } };
+      }
+      return { ok: true, message: { content: [{ type: 'text', text: 'Boosted 60 Hz by 5 dB and tuned the kick down 2 semitones.' }], stop_reason: 'end_turn', usage } };
+    });
+    window.__veyra.setSession({ selectedChannel: 'drums:0' });
+    document.activeElement?.blur();
+  });
+  await page.keyboard.press('F4');
+  await page.getByTestId('ai-window').waitFor();
+  assert.match(await page.getByTestId('ai-focus').textContent(), /Focus: /);
+  await page.getByTestId('ai-input').fill('make the kick deeper');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  const pad = () => page.evaluate(() => window.__veyra.history.get().channels[0].pads[0]);
+  assert.equal((await pad()).eq.low, 5);
+  assert.equal((await pad()).pitch, -2);
+  const reqs = await page.evaluate(() => window.__aiRequests);
+  assert.equal(reqs.length, 2);
+  assert.match(reqs[0].messages[0].content[0].text, /target "drums:0"/);
+  assert.match(reqs[0].messages[0].content[0].text, /make the kick deeper/);
+  assert.equal(reqs[1].messages[2].content.length, 2, 'both tool results go back together');
+  assert.ok(!reqs.some((r) => r.tools.some((t) => /note|step/.test(t.name))));
+  assert.match(await page.getByTestId('ai-messages').textContent(), /tuned the kick down/);
+  assert.match(await page.evaluate(() => window.__veyra.history.undoLabel ?? ''), /^AI: /);
+  await page.screenshot({ path: 'test-results/ai-assistant.png' });
+  await page.getByTestId('ai-undo').click();
+  assert.equal((await pad()).eq, undefined);
+  assert.equal((await pad()).pitch, undefined);
+  await page.keyboard.press('F4');
+  await page.evaluate(() => window.__veyraAi.setAiTransport(null));
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

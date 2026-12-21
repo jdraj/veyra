@@ -292,3 +292,34 @@ A pasted or duplicated clip starts on the first bar line at or after the end of
 the selected clip (or the copied one), on the same track. The paste becomes the
 selection, so pressing Ctrl+V again keeps adding copies to the right. Before,
 a paste went to the playhead, which was often in the middle of a bar.
+
+## 33. The AI assistant
+
+Jai approved the plan (one assistant that follows the focus, Anthropic with
+their own key, notes left alone unless asked). Choices:
+
+- **One chat, with a focus.** Mix problems often involve several sounds, so a
+  chat per sound would miss them. The focus chip follows the selected sound or
+  channel; "Whole song" widens it.
+- **Only Veyra's own controls, as tools.** The model gets tools for EQ,
+  envelopes, tuning, effects, mixer, instrument tone and song settings, and
+  nothing for notes, steps, patterns or clips, so it can't change what is
+  played. Every value is clamped to the same ranges as the knobs, and a wrong
+  target comes back to the model as an error to correct instead of a change.
+- **One undo step per reply.** Tool changes share a merge key with no time
+  limit (`mergeAlways`), and the step is renamed "AI: ..." at the end. A Keep /
+  Undo bar follows each reply that changed something.
+- **The key stays in the main process.** It is encrypted with Electron
+  safeStorage (Windows DPAPI) in the app's data folder; the window can store,
+  replace or remove it but never read it. The window sends one request at a
+  time over IPC and runs the tool loop itself (the tools change the project
+  it holds); the main process adds the key and calls the API with the official
+  SDK. A new key is checked with a free models lookup before it is saved.
+- **Model and request.** Claude Opus 5.5 by default (Sonnet 5.5 and Haiku 5.5
+  to choose from), medium effort, adaptive thinking (the model default),
+  top-level prompt caching so earlier turns are cheap, and server-side
+  fallback for a declined request on Opus and Sonnet. The conversation is
+  append-only, replies are kept whole (thinking blocks included), and each
+  user turn carries a fresh project summary. A turn stops after 12 model steps.
+- **Desktop only.** The browser build has nowhere safe to keep a key, so it
+  shows a note instead.
