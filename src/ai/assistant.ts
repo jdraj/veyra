@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { activeKey, history, kit, toast } from '../ui/state';
+import { activeKey, history, kit, session, toast } from '../ui/state';
 import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
@@ -42,11 +42,13 @@ export function replyCost(model: AiModel, u: Partial<Anthropic.Beta.BetaUsage>):
   return per(u.input_tokens, m.input) + per(u.cache_creation_input_tokens, m.input * 1.25) + per(u.cache_read_input_tokens, m.cacheRead) + per(u.output_tokens, m.output);
 }
 
-const SYSTEM = `You are the AI assistant inside Veyra, a music production app (a DAW) on the user's Windows PC. You help shape sounds and the mix using Veyra's own controls, through the tools you have: EQ, envelopes, drum sound tuning, insert effects (and the effects pack), the mixer, instrument tone, tempo and the shared reverb and delay.
+const SYSTEM = `You are the AI assistant inside Veyra, a music production app (a DAW) on the user's Windows PC. You help shape sounds and the mix using Veyra's own controls, through the tools you have: EQ, envelopes, drum sound tuning, insert effects (and the effects pack), the mixer, instrument tone, tempo, key and the shared reverb and delay. You can also write music: drum steps, piano roll notes (melodies, chords, bass lines), patterns and new instrument channels.
 
 How to work:
 - Each user message starts with the current project summary and the focus. The focus is the sound or channel the user has selected; "Whole song" means the whole project. Work on the focus unless the user names something else or the problem clearly sits elsewhere (for example, a muddy bass is often fixed by cutting the kick or pads too). Say so when you change something outside the focus.
-- Never change notes, drum steps, patterns or the arrangement. You have no tools for them. If the user asks for that, say it is coming in a later version and suggest what they could play or program.
+- Only write or change notes, drum steps and patterns when the user asks for music (a beat, a groove, a melody, chords, a bass line, a part for an instrument). A request about how something sounds ("punchier", "too bright") never changes notes or steps.
+- When writing music: if the current pattern already has drum steps or notes the user made, start a new pattern with set_pattern (new_pattern: true) unless they asked to change the current one. Use the song's key and tempo (set them first if the user names a style that needs others), stay in the key, and write idiomatic parts for the style with sensible octaves (bass around C1 to C3, chords around C3 to C5, melodies around C4 to C6). Add an instrument with add_instrument only if no existing channel fits. Program each drum sound's row with set_drum_steps and each part with one write_notes call, all in the same reply. Afterwards, say what you wrote in plain words (chords, rhythm), and if Veyra is in Song mode, tell the user to switch to Pattern mode or place the pattern on the timeline to hear it.
+- You cannot arrange the song timeline. If asked, say so and suggest how.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
 - You cannot hear the audio. You reason from the settings. Be honest about that when it matters, and ask the user to listen and tell you how it sounds.
 - Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting.
@@ -159,7 +161,8 @@ export async function askAi(text: string, focus: string | null, model: AiModel, 
   if (conversationProvider !== providerOf(model)) conversation = [];
   conversationProvider = providerOf(model);
   const focusLine = target ? `Focus: ${focusName(p0, target, soundName)} (target "${target}")` : 'Focus: Whole song';
-  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${focusLine}\n\n${q}` };
+  const modeLine = `Veyra is in ${session.playMode === 'song' ? 'Song' : 'Pattern'} mode.`;
+  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${focusLine}\n${modeLine}\n\n${q}` };
   // A reply that finished early (see below) leaves its tool results waiting: the new question joins them.
   const last = conversation.at(-1);
   if (last?.role === 'user' && Array.isArray(last.content)) last.content = [...last.content, ask];

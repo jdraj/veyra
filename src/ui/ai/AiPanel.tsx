@@ -103,7 +103,7 @@ export function AiPanel() {
               {!ai.items.length && !ai.busy && (
                 <div className="ai-note">
                   Ask for a change in your own words, like <i>"make the kick punchier"</i>, <i>"the pad is too bright"</i> or <i>"give the lead some space"</i>.
-                  The assistant uses Veyra's own controls (EQ, envelope, effects, mixer) and never changes your notes. Everything it does is one undo step.
+                  It shapes sounds with Veyra's own controls (EQ, envelope, effects, mixer), and writes beats, melodies and chords only when you ask, like <i>"a country beat with a guitar part"</i>. Everything it does is one undo step.
                 </div>
               )}
               {ai.items.map((m, i) => (

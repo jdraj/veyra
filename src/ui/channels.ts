@@ -1,8 +1,8 @@
-import { createPattern, defaultComp, defaultEq, defaultSampled, defaultSynth, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel, type Project, type SampledParams, type SynthParams } from '../project/model';
-import { findTonal } from '../engine/instruments/tonal';
+import { createPattern, defaultComp, defaultEq, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel } from '../project/model';
+import { channelBaseName, channelId, createInstrumentChannel, uniqueName, type NewChannel } from '../project/newChannel';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
 import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset } from '../packs/types';
-import { createEffect, type Effect } from '../project/effects';
+import { createEffect } from '../project/effects';
 import { activeKey, history, session, setSession, toast, update } from './state';
 
 /**
@@ -11,23 +11,7 @@ import { activeKey, history, session, setSession, toast, update } from './state'
  * the piano roll edits its notes.
  */
 
-/** A readable id that is unique in the project, like "piano" or "piano-2". */
-function channelId(p: Project, base: string): string {
-  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'channel';
-  const taken = new Set(p.channels.map((c) => c.id));
-  if (!taken.has(slug) && slug !== 'drums') return slug;
-  for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
-}
-
-function uniqueName(p: Project, base: string): string {
-  const taken = new Set(p.channels.map((c) => c.name));
-  if (!taken.has(base)) return base;
-  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`;
-}
-
-export type NewChannel =
-  | { kind: 'synth'; name?: string; params?: SynthParams; presetName?: string; reverb?: number }
-  | { kind: 'sampled'; instrumentId: string; name?: string; params?: SampledParams; presetName?: string; reverb?: number; effects?: Effect[] };
+export type { NewChannel } from '../project/newChannel';
 
 /** Add an instrument channel, select it and return its id. */
 export function addChannel(spec: NewChannel): string | null {
@@ -36,18 +20,9 @@ export function addChannel(spec: NewChannel): string | null {
     toast(`A project can have up to ${MAX_CHANNELS} channels.`, 'error');
     return null;
   }
-  const base = spec.name ?? spec.presetName ?? (spec.kind === 'synth' ? 'Synth' : findTonal(spec.instrumentId).name);
+  const base = channelBaseName(spec);
   const id = channelId(p0, base);
-  update(`Add ${base}`, (p) => {
-    const common = {
-      id, name: uniqueName(p, base), volume: 0.7, pan: 0, mute: false, solo: false,
-      eq: defaultEq(), comp: defaultComp(), sends: { reverb: spec.reverb ?? 0.12, delay: 0 }, effects: spec.kind === 'sampled' ? spec.effects ?? [] : [],
-    };
-    const ch: InstrumentChannel = spec.kind === 'synth'
-      ? { ...common, kind: 'synth', synth: { ...(spec.params ?? defaultSynth()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) }
-      : { ...common, kind: 'sampled', instrumentId: spec.instrumentId, params: { ...(spec.params ?? defaultSampled()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) };
-    p.channels.push(ch);
-  });
+  update(`Add ${base}`, (p) => { p.channels.push(createInstrumentChannel(p, spec, id)); });
   selectChannel(id);
   return id;
 }
