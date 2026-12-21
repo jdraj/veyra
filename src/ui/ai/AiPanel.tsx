@@ -5,13 +5,14 @@ import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
 import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
-import { QUICK_FIXES, SONG_FIXES } from '../../ai/quick';
+import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
 
-const MODEL_KEY = 'veyra.aiModel';
+/** v2: everyone starts on Auto once, the quickest choice (stage 1 of the AI roadmap). */
+const MODEL_KEY = 'veyra.aiModel.v2';
 const FAST_KEY = 'veyra.aiFast';
 const loadModel = (): AiModel => {
   const m = localStorage.getItem(MODEL_KEY);
-  return (AI_MODELS.find((x) => x.id === m)?.id ?? 'claude-opus-5-5');
+  return (AI_MODELS.find((x) => x.id === m)?.id ?? 'auto-gemini');
 };
 /** The chosen model if its key is saved, otherwise the first model that has one. */
 const usable = (model: AiModel, st: AiKeyStatus | null): AiModel => {
@@ -114,9 +115,10 @@ export function AiPanel() {
                 </div>
               ))}
               {ai.busy && (
-                <div className="ai-msg assistant working">
-                  Working on it... <span className="ai-timer" data-testid="ai-timer">{elapsed}s{ai.step > 1 ? `, step ${ai.step}` : ''}</span>
-                  {elapsed >= 15 && <div className="ai-slow">{providerOf(model) === 'gemini' ? 'Gemini is slow right now (busy servers are common on the free tier).' : 'This is taking longer than usual.'} You can Stop and try a quick fix below, or a lighter model in AI settings.</div>}
+                <div className={`ai-msg assistant working${ai.draft ? ' streaming' : ''}`} data-testid="ai-working">
+                  {ai.draft ? <span data-testid="ai-draft">{ai.draft}</span> : 'Working on it...'}
+                  <div className="ai-timer" data-testid="ai-timer">{ai.answering ?? ''} · {elapsed}s{ai.step > 1 ? `, step ${ai.step}` : ''}</div>
+                  {elapsed >= 15 && !ai.draft && <div className="ai-slow">{providerOf(model) === 'gemini' ? 'Gemini is slow right now (busy servers are common on the free tier).' : 'This is taking longer than usual.'} You can Stop and try a quick fix below, or a lighter model in AI settings.</div>}
                   {!!ai.live?.length && <ul className="ai-changes">{ai.live.map((c) => <li key={c}>{c}</li>)}</ul>}
                 </div>
               )}
@@ -129,7 +131,7 @@ export function AiPanel() {
               </div>
             )}
             <div className="ai-quick" role="group" aria-label="Quick fixes (instant, no AI needed)" data-testid="ai-quick">
-              {QUICK_FIXES.filter((f) => focus !== null || SONG_FIXES.includes(f.id)).map((f) => (
+              {QUICK_FIXES.filter((f) => (focus !== null ? !SONG_ONLY.includes(f.id) : SONG_FIXES.includes(f.id))).map((f) => (
                 <button key={f.id} className="chip" disabled={ai.busy} onClick={() => quickFix(f.id, focus)} title={`${f.label}: instant, done by Veyra itself without the AI`}>{f.label}</button>
               ))}
             </div>
@@ -193,7 +195,7 @@ function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
       <select value={model} onChange={(e) => setModel(e.target.value as AiModel)} aria-label="AI model">
         {AI_MODELS.map((m) => (
           <option key={m.id} value={m.id} disabled={!!state && !state.keys[m.provider]}>
-            {m.name}: {m.blurb}{m.provider === 'anthropic' ? ` ($${m.input} / $${m.output} per million tokens)` : ''}{state && !state.keys[m.provider] ? ' (add its key first)' : ''}
+            {m.name}: {m.blurb}{m.provider === 'anthropic' && m.input > 0 ? ` ($${m.input} / $${m.output} per million tokens)` : ''}{state && !state.keys[m.provider] ? ' (add its key first)' : ''}
           </option>
         ))}
       </select>
@@ -201,7 +203,7 @@ function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
         <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} data-testid="ai-fast" />
         <span><b>Fast replies</b>: the model thinks less before answering. Much quicker, and plenty for mixing moves. Turn off for tricky requests.</span>
       </label>
-      <p className="ai-small">For the quickest answers: Gemini Flash Lite or Claude Haiku. Common moves (brighter, punchier, more space...) also have quick fix buttons that work instantly without any AI.</p>
+      <p className="ai-small">Auto picks a quick model for tweaks and a stronger one for writing music. Common moves (brighter, punchier, more space...) also have quick fix buttons that work instantly without any AI.</p>
     </div>
   );
 }

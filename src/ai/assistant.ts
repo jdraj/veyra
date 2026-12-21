@@ -3,7 +3,7 @@ import { activeKey, history, kit, session, toast } from '../ui/state';
 import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
-import { QUICK_FIXES, matchQuickFix, runQuickFix, type QuickFixId } from './quick';
+import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
 
 /**
  * The AI assistant: one chat for the whole app that knows what you are
@@ -25,6 +25,8 @@ type Reply = Anthropic.Beta.BetaMessage & { raw?: unknown };
  * by Google, so Veyra doesn't guess.
  */
 export const AI_MODELS = [
+  { id: 'auto-gemini', provider: 'gemini', name: 'Gemini Auto', blurb: 'Picks for you: Flash Lite for tweaks, Flash for writing music', input: 0, output: 0, cacheRead: 0 },
+  { id: 'auto-claude', provider: 'anthropic', name: 'Claude Auto', blurb: 'Picks for you: Haiku for tweaks, Sonnet for writing music', input: 0, output: 0, cacheRead: 0 },
   { id: 'claude-opus-5-5', provider: 'anthropic', name: 'Claude Opus 5.5', blurb: 'Smartest', input: 4, output: 20, cacheRead: 0.2 },
   { id: 'claude-sonnet-5-5', provider: 'anthropic', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
   { id: 'claude-haiku-5-5', provider: 'anthropic', name: 'Claude Haiku 5.5', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
@@ -34,6 +36,20 @@ export const AI_MODELS = [
 ] as const;
 export type AiModel = (typeof AI_MODELS)[number]['id'];
 export const providerOf = (model: AiModel) => AI_MODELS.find((m) => m.id === model)?.provider ?? 'anthropic';
+export const modelName = (model: AiModel) => AI_MODELS.find((m) => m.id === model)?.name ?? model;
+
+/** Asking for music to be written (rather than a change to the sound). */
+const WRITING = /\b(beats?|groove|rhythm|drum (pattern|part|loop)|melod(y|ies|ic)|chords?|progression|bass ?lines?|riffs?|hooks?|arp(eggio)?s?|fills?|variations?|compose|write|program|notes?|patterns?|loops?|parts?|songs?|tracks?|verse|chorus|intro|outro)\b/i;
+
+/**
+ * The model that answers. An Auto choice picks a light, quick model for
+ * changes to the sound and a stronger one for writing music.
+ */
+export function resolveModel(model: AiModel, text: string): AiModel {
+  if (model === 'auto-gemini') return WRITING.test(text) ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
+  if (model === 'auto-claude') return WRITING.test(text) ? 'claude-sonnet-5-5' : 'claude-haiku-5-5';
+  return model;
+}
 
 /** US dollars for one reply's token use (estimate: list prices, cache writes at 1.25x). Gemini: 0, not estimated. */
 export function replyCost(model: AiModel, u: Partial<Anthropic.Beta.BetaUsage>): number {
@@ -75,9 +91,13 @@ export interface AiState {
   startedAt: number | null;
   /** Which round trip to the model this is (1 = the first). */
   step: number;
+  /** The reply's text so far, as it streams in. */
+  draft: string;
+  /** The model answering right now. */
+  answering: string | null;
 }
 
-let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null, startedAt: null, step: 0 };
+let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null, startedAt: null, step: 0, draft: '', answering: null };
 let conversation: Msg[] = [];
 /** Which company's model the conversation so far was with. Switching starts its memory afresh (the chat on screen stays). */
 let conversationProvider: string | null = null;
@@ -95,14 +115,22 @@ export const aiStore = {
 };
 
 /** Sends one request to the model. Tests swap in a fake. */
-export type AiTransport = (req: { model: AiModel; system: string; messages: Msg[]; tools: Anthropic.Beta.BetaToolUnion[]; fast?: boolean }) => Promise<{ ok: true; message: Reply } | { ok: false; error: string }>;
+export type AiTransport = (
+  req: { model: AiModel; system: string; messages: Msg[]; tools: Anthropic.Beta.BetaToolUnion[]; fast?: boolean },
+  /** Called with each piece of the reply's text as it arrives. */
+  onDelta?: (text: string) => void,
+) => Promise<{ ok: true; message: Reply } | { ok: false; error: string }>;
 
 let transport: AiTransport | null = null;
 export function setAiTransport(t: AiTransport | null): void { transport = t; }
 function send(): AiTransport | null {
   if (transport) return transport;
   const ai = bridge?.ai;
-  return ai ? (req) => ai.send(req) as ReturnType<AiTransport> : null;
+  if (!ai) return null;
+  return async (req, onDelta) => {
+    const off = onDelta ? ai.onDelta(onDelta) : null;
+    try { return await (ai.send(req) as ReturnType<AiTransport>); } finally { off?.(); }
+  };
 }
 export const aiAvailable = (): boolean => !!send();
 
@@ -125,7 +153,7 @@ export function stopAi(): void {
  * undo step with Keep / Undo, like an AI reply. `said` is what shows as the
  * person's message.
  */
-export function quickFix(id: QuickFixId, focus: string | null, said?: string): boolean {
+export function quickFix(id: QuickFixId, focus: string | null, said?: string, amount = 1): boolean {
   if (state.busy) return false;
   const p0 = history.get();
   const target = focus === null ? null : activeKey(p0, focus);
@@ -133,12 +161,12 @@ export function quickFix(id: QuickFixId, focus: string | null, said?: string): b
   const key = `ai:${Date.now()}`;
   let changes: string[] = [];
   const nameOf = (t: string) => focusName(history.get(), t, soundName);
-  history.apply('AI: quick fix', (d) => { changes = runQuickFix(d, id, target, soundName, nameOf); }, { mergeKey: key, mergeAlways: true });
+  history.apply('AI: quick fix', (d) => { changes = runQuickFix(d, id, target, soundName, nameOf, amount); }, { mergeKey: key, mergeAlways: true });
   const items = [...state.items, { role: 'user' as const, text: said ?? fix.label }];
   const changed = changes.length > 0 && history.lastMergeKey === key;
   if (changed) {
     relabel(key, changes);
-    items.push({ role: 'assistant', text: `${fix.label}: done instantly, without the AI.`, changes });
+    items.push({ role: 'assistant', text: `${fix.label}${amount > 1 ? " (a lot)" : amount < 1 ? " (a bit)" : ""}: done instantly, without the AI.`, changes });
   } else {
     items.push({ role: 'assistant', text: `${fix.label} is already as far as the quick fix goes here. Ask the AI for something more specific.` });
   }
@@ -147,16 +175,17 @@ export function quickFix(id: QuickFixId, focus: string | null, said?: string): b
 }
 
 /** Ask the assistant something. `focus` is a target id, or null for the whole song. */
-export async function askAi(text: string, focus: string | null, model: AiModel, opts: { fast?: boolean } = {}): Promise<void> {
+export async function askAi(text: string, focus: string | null, chosen: AiModel, opts: { fast?: boolean } = {}): Promise<void> {
   const q = text.trim();
   if (!q || state.busy) return;
   const p0 = history.get();
   const target = focus === null ? null : activeKey(p0, focus);
   // Plain requests like "make it brighter" don't need to wait for the AI.
   const quick = matchQuickFix(q, target ? focusName(p0, target, soundName).split(/[^A-Za-z']+/) : []);
-  if (quick && (target !== null || (['space', 'dry', 'louder', 'quieter'] as string[]).includes(quick))) { quickFix(quick, focus, q); return; }
+  if (quick && (target !== null || worksSongWide(quick.id))) { quickFix(quick.id, focus, q, quick.amount); return; }
   const sendReq = send();
   if (!sendReq) return;
+  const model = resolveModel(chosen, q);
   stopped = false;
   if (conversationProvider !== providerOf(model)) conversation = [];
   conversationProvider = providerOf(model);
@@ -171,15 +200,20 @@ export async function askAi(text: string, focus: string | null, model: AiModel, 
   const changes: string[] = [];
   let answer = '';
   let error: string | null = null;
-  set({ busy: true, items: [...state.items, { role: 'user', text: q }], live: [], pending: null, startedAt: Date.now(), step: 0 });
+  set({ busy: true, items: [...state.items, { role: 'user', text: q }], live: [], pending: null, startedAt: Date.now(), step: 0, draft: '', answering: modelName(model) });
 
   const tools = aiTools();
   const nameOf = (t: string) => focusName(history.get(), t, soundName);
   try {
     for (let step = 0; ; step++) {
       if (step >= MAX_STEPS) throw new Error('The assistant took too many steps and was stopped. Its changes so far are kept.');
-      set({ step: step + 1 });
-      const res = await sendReq({ model, system: SYSTEM, messages: conversation, tools, fast: opts.fast !== false });
+      set({ step: step + 1, draft: '' });
+      let draft = '';
+      const res = await sendReq({ model, system: SYSTEM, messages: conversation, tools, fast: opts.fast !== false }, (t) => {
+        if (stopped) return;
+        draft += t;
+        set({ draft });
+      });
       if (stopped) throw new Error('Stopped.');
       if (!res.ok) throw new Error(res.error);
       const reply = res.message;
@@ -219,7 +253,7 @@ export async function askAi(text: string, focus: string | null, model: AiModel, 
   if (error) items.push({ role: 'error', text: error });
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
-  set({ busy: false, live: null, startedAt: null, step: 0, items, pending: changed ? { key, count: changes.length } : null });
+  set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, items, pending: changed ? { key, count: changes.length } : null });
 }
 
 function hasOpenToolCall(): boolean {

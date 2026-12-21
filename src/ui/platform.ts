@@ -23,6 +23,7 @@ export interface VeyraBridge {
     removeKey(provider?: AiProvider): Promise<{ ok: boolean }>;
     send(req: unknown): Promise<{ ok: true; message: unknown } | { ok: false; error: string }>;
     cancel(): Promise<void>;
+    onDelta(fn: (text: string) => void): () => void;
   };
   updates: {
     status(): Promise<UpdateStatus>;

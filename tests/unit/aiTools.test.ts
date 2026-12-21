@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aiTools, runTool } from '../../src/ai/tools';
 import { describeProject, focusName } from '../../src/ai/describe';
-import { replyCost } from '../../src/ai/assistant';
+import { replyCost, resolveModel } from '../../src/ai/assistant';
 import { History } from '../../src/project/history';
 import type { DrumChannel, Project } from '../../src/project/model';
 import { createDefaultProject } from './helpers';
@@ -95,5 +95,13 @@ describe('history: one undo step for a whole AI reply', () => {
     expect(h.undoLabel).toBe('AI: punchier kick');
     h.undo();
     expect(h.get().n).toBe(0);
+  });
+
+  it('Auto picks a quick model for tweaks and a stronger one for writing music', () => {
+    expect(resolveModel('auto-gemini', 'make the kick punchier')).toBe('gemini-flash-lite-latest');
+    expect(resolveModel('auto-gemini', 'write a country beat')).toBe('gemini-flash-latest');
+    expect(resolveModel('auto-claude', 'the pad is too bright')).toBe('claude-haiku-5-5');
+    expect(resolveModel('auto-claude', 'add a chord progression on piano')).toBe('claude-sonnet-5-5');
+    expect(resolveModel('gemini-pro-latest', 'anything')).toBe('gemini-pro-latest');
   });
 });

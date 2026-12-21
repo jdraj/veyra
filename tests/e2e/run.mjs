@@ -1133,10 +1133,14 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   // A reply that explains its changes and calls the tools together finishes in one round trip.
   await page.evaluate(() => {
     window.__aiRequests = [];
-    window.__veyraAi.setAiTransport(async (req) => {
+    window.__streamGate = new Promise((r) => { window.__openStreamGate = r; });
+    window.__veyraAi.setAiTransport(async (req, onDelta) => {
       window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
       const usage = { input_tokens: 3000, output_tokens: 100 };
       if (window.__aiRequests.length === 1) {
+        onDelta?.('Lowered the ');
+        await window.__streamGate;
+        onDelta?.('kick to 0.5.');
         return { ok: true, message: { content: [{ type: 'text', text: 'Lowered the kick to 0.5.' }, { type: 'tool_use', id: 'q1', name: 'set_mixer', input: { target: 'drums:0', level: 0.5 } }], stop_reason: 'tool_use', usage } };
       }
       return { ok: true, message: { content: [{ type: 'text', text: 'Try the snare next.' }], stop_reason: 'end_turn', usage } };
@@ -1144,6 +1148,11 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   });
   await page.getByTestId('ai-input').fill('lower the kick and tell me why');
   await page.getByTestId('ai-input').press('Enter');
+  // The reply shows as it is written, with the model that is answering.
+  await page.getByTestId('ai-draft').filter({ hasText: 'Lowered the' }).waitFor();
+  assert.match(await page.getByTestId('ai-timer').textContent(), /Gemini|Claude/);
+  await page.screenshot({ path: 'test-results/ai-streaming.png' });
+  await page.evaluate(() => window.__openStreamGate());
   await page.getByTestId('ai-pending').waitFor();
   assert.equal((await pad()).gain, 0.5);
   assert.equal(await page.evaluate(() => window.__aiRequests.length), 1, 'no extra round trip just to confirm');
@@ -1156,7 +1165,7 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.equal((await pad()).eq.high, 3);
   await page.getByTestId('ai-input').fill('make it a bit brighter');
   await page.getByTestId('ai-input').press('Enter');
-  await page.waitForFunction(() => window.__veyra.history.get().channels[0].pads[0].eq?.high === 6);
+  await page.waitForFunction(() => window.__veyra.history.get().channels[0].pads[0].eq?.high === 4.5); // "a bit" = half a step
   assert.equal(await page.evaluate(() => window.__aiRequests.length), 1, 'quick fixes never call the AI');
   assert.match(await page.getByTestId('ai-messages').textContent(), /done instantly, without the AI/);
   await page.screenshot({ path: 'test-results/ai-quick.png' });
