@@ -1120,7 +1120,7 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.match(reqs[0].messages[0].content[0].text, /target "drums:0"/);
   assert.match(reqs[0].messages[0].content[0].text, /make the kick deeper/);
   assert.equal(reqs[1].messages[2].content.length, 2, 'both tool results go back together');
-  assert.ok(!reqs.some((r) => r.tools.some((t) => /note|step/.test(t.name))));
+  assert.ok(!reqs.some((r) => r.tools.some((t) => /clip|arrange/.test(t.name))));
   assert.match(await page.getByTestId('ai-messages').textContent(), /tuned the kick down/);
   assert.ok(await page.getByTestId('ai-messages').getByRole('button', { name: 'Copy message' }).count() >= 2, 'every message can be copied');
   assert.equal(await page.locator('.ai-msg.assistant').first().evaluate((el) => getComputedStyle(el).userSelect), 'text');
@@ -1169,6 +1169,48 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   const lastMsg = lastReq.messages.at(-1);
   assert.equal(lastMsg.content[0].type, 'tool_result');
   assert.match(lastMsg.content.at(-1).text, /what should I change next/);
+
+  // Writing music when asked: a new pattern with a beat, a new instrument and its chords, in one reply.
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [
+        { type: 'text', text: 'Wrote a boom-chick country beat and a C, F, G guitar part in a new pattern.' },
+        { type: 'tool_use', id: 'w1', name: 'set_pattern', input: { new_pattern: true, name: 'Country' } },
+        { type: 'tool_use', id: 'w2', name: 'set_drum_steps', input: { target: 'drums:0', steps: 'x-------x-------' } },
+        { type: 'tool_use', id: 'w3', name: 'set_drum_steps', input: { target: 'drums:1', steps: '----x-------x---' } },
+        { type: 'tool_use', id: 'w4', name: 'add_instrument', input: { preset: 'clean-guitar', name: 'Country Guitar' } },
+        { type: 'tool_use', id: 'w5', name: 'write_notes', input: { target: 'Country Guitar', notes: [
+          { pitch: 'C3', start: 0, length: 1 }, { pitch: 'E3', start: 0, length: 1 }, { pitch: 'G3', start: 0, length: 1 },
+          { pitch: 'F3', start: 1, length: 1 }, { pitch: 'A3', start: 1, length: 1 }, { pitch: 'C4', start: 1, length: 1 },
+          { pitch: 'G3', start: 2, length: 2 }, { pitch: 'B3', start: 2, length: 2 }, { pitch: 'D4', start: 2, length: 2 },
+        ] } },
+      ], stop_reason: 'tool_use', usage: { input_tokens: 3000, output_tokens: 400 } } };
+    });
+  });
+  const patternsBefore = await page.evaluate(() => window.__veyra.history.get().patterns.length);
+  await page.getByTestId('ai-input').fill('write me a country beat with a guitar part');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  const song = await page.evaluate(() => {
+    const p = window.__veyra.history.get();
+    const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+    const guitar = p.channels.find((c) => c.name === 'Country Guitar');
+    return { patterns: p.patterns.length, name: pat.name, kick: pat.rows[0].filter((v) => v > 0).length, snare: pat.rows[1].filter((v) => v > 0).length, guitar: guitar?.id, notes: guitar ? (pat.notes[guitar.id] ?? []).length : 0 };
+  });
+  assert.equal(song.patterns, patternsBefore + 1, 'a new pattern, so the old one is kept');
+  assert.equal(song.name, 'Country');
+  assert.equal(song.kick, 2);
+  assert.equal(song.snare, 2);
+  assert.ok(song.guitar, 'the guitar channel was added');
+  assert.equal(song.notes, 9);
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages[0].content[0].text), /drum_steps/);
+  await page.screenshot({ path: 'test-results/ai-writing.png' });
+  await page.getByTestId('ai-undo').click();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().patterns.length), patternsBefore, 'one undo takes it all back');
+  assert.ok(!(await page.evaluate(() => window.__veyra.history.get().channels.some((c) => c.name === 'Country Guitar'))));
   await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
 });

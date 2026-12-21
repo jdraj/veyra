@@ -1,10 +1,11 @@
 import { faderToDb, findChannel, padOfKey, PAD_ENV_DEFAULT, currentPattern, notesOf, padNoteKey, type Channel, type Project } from '../project/model';
 import { EFFECT_SPECS, type Effect } from '../project/effects';
+import { notesSummary, rowString } from './writing';
 
 /**
  * What the AI assistant is told about the project: every channel and drum
- * sound with the settings it can change, in a compact JSON form. Notes are
- * only counted, because the assistant does not edit them.
+ * sound with the settings it can change, in a compact JSON form, plus the
+ * current pattern's drum steps and notes so it can write music that fits.
  */
 
 export type SoundName = (soundId: string) => string | undefined;
@@ -45,7 +46,7 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
         drum_sounds: c.pads.map((pd, i) => {
           const env = pd.env ?? PAD_ENV_DEFAULT;
           return {
-            target: padNoteKey(i), name: soundName(pd.soundId) ?? pd.soundId, level: r(pd.gain),
+            target: padNoteKey(i), name: soundName(pd.soundId) ?? pd.soundId, level: r(pd.gain), ...(pd.hidden ? { hidden_from_rack: true } : {}),
             tuning_semitones: pd.pitch ?? 0,
             envelope: pd.env ? { enabled: true, attack_s: r(env.attack, 3), hold_s: r(env.hold, 3), decay_s: r(env.decay, 3) } : { enabled: false },
             ...(pd.eq ? { eq: eq(pd.eq) } : {}),
@@ -77,7 +78,8 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
     key: p.key.scale === 'chromatic' ? 'none' : `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][p.key.root]} ${p.key.scale}`,
     master: { volume_db: db(p.master.volume), limiter: p.master.limiter },
     shared_effects: { reverb_decay_s: p.fx.reverb.decay, delay: p.fx.delay },
-    current_pattern: pat.name,
+    current_pattern: currentPatternSummary(p),
+    other_patterns: p.patterns.filter((x) => x.id !== pat.id).map((x) => x.name),
     channels,
   };
 }
@@ -93,3 +95,18 @@ export function focusName(p: Project, target: string | null, soundName: SoundNam
   }
   return findChannel(p, target)?.name ?? 'Whole song';
 }
+
+/** The pattern the writing tools work on: its drum rows (16th-note steps) and notes (in beats). */
+function currentPatternSummary(p: Project) {
+  const pat = currentPattern(p);
+  const drum_steps: Record<string, string> = {};
+  pat.rows.forEach((row, i) => { if (row.some((v) => v > 0)) drum_steps[padNoteKey(i)] = rowString(row); });
+  const notes: Record<string, (string | number)[][]> = {};
+  for (const [key, list] of Object.entries(pat.notes)) if (list.length) notes[key] = notesSummary(list);
+  return {
+    name: pat.name, steps: pat.steps, beats: pat.steps / 4, swing: pat.swing,
+    drum_steps, notes_by_target: notes,
+    format: 'drum_steps: one character per 16th step (X accent, x hit, o ghost, - rest). notes: [pitch, start beat, length in beats, velocity].',
+  };
+}
+

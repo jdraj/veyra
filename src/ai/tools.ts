@@ -5,12 +5,15 @@ import { createEffect, EFFECT_SPECS, EFFECT_TYPES, isEffectType, MAX_EFFECTS, sa
 import { FX_PRESETS } from '../packs/effects';
 import { applyEq, applyShape, editEffects, effectsOf } from '../ui/shaping';
 import { describeProject, type SoundName } from './describe';
+import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
+import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
 
 /**
  * The tools the AI assistant may use: the same controls a person has in
- * Veyra's mixer, Sound shaper and effects. There is deliberately no tool for
- * notes, steps, patterns or the arrangement, so it cannot change what is
- * played. Each tool changes a project draft and says what it did.
+ * Veyra's mixer, Sound shaper and effects, plus the writing tools in
+ * writing.ts (drum steps, notes, patterns, new instruments), which it is told
+ * to use only when asked to write music. There is no tool for the song
+ * arrangement. Each tool changes a project draft and says what it did.
  */
 
 type Tool = Anthropic.Beta.BetaTool;
@@ -108,16 +111,19 @@ export function aiTools(): Tool[] {
     },
     {
       name: 'set_song',
-      description: 'Song-wide settings: tempo (BPM), master volume in dB, the master limiter, and the shared reverb and delay every channel can send to.',
+      description: 'Song-wide settings: tempo (BPM), the key (root and scale, used by the piano roll), master volume in dB, the master limiter, and the shared reverb and delay every channel can send to.',
       input_schema: {
         type: 'object', additionalProperties: false,
         properties: {
-          tempo_bpm: num('Tempo', 20, 300), master_volume_db: num('Master volume', -40, 3.8), limiter: { type: 'boolean' },
+          tempo_bpm: num('Tempo', 20, 300),
+          key_root: { type: 'string', enum: ROOT_NAMES }, scale: { type: 'string', enum: SCALES.map((x) => x.id) },
+          master_volume_db: num('Master volume', -40, 3.8), limiter: { type: 'boolean' },
           reverb_decay_s: num('Shared reverb length', 0.3, 6),
           delay_division: { type: 'string', enum: [...DELAY_DIVISIONS] }, delay_feedback: num('Shared delay repeats', 0, 0.9), delay_tone_hz: num('Shared delay tone', 500, 12000),
         },
       },
     },
+    ...writingTools(),
   ];
 }
 
@@ -267,6 +273,8 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
       case 'set_song': {
         const parts: string[] = [];
         if (isNum(input.tempo_bpm)) { p.tempo = clampTempo(Math.round(input.tempo_bpm * 10) / 10); parts.push(`tempo ${p.tempo} BPM`); }
+        if (typeof input.key_root === 'string' && ROOT_NAMES.includes(input.key_root)) { p.key.root = ROOT_NAMES.indexOf(input.key_root); parts.push('key'); }
+        if (isScaleId(input.scale)) { p.key.scale = input.scale; parts.push('key'); }
         if (isNum(input.master_volume_db)) { p.master.volume = dbToFader(input.master_volume_db); parts.push('master volume'); }
         if (typeof input.limiter === 'boolean') { p.master.limiter = input.limiter; parts.push(`limiter ${input.limiter ? 'on' : 'off'}`); }
         if (isNum(input.reverb_decay_s)) { p.fx.reverb.decay = clamp(input.reverb_decay_s, 0.3, 6); parts.push('shared reverb'); }
@@ -275,13 +283,17 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         if (isNum(input.delay_tone_hz)) { p.fx.delay.tone = clamp(input.delay_tone_hz, 500, 12000); parts.push('shared delay'); }
         if (!parts.length) throw new ToolError('Nothing to change.');
         const s = describeProject(p, soundName) as Record<string, unknown>;
-        return { text: JSON.stringify({ ok: true, tempo_bpm: s.tempo_bpm, master: s.master, shared_effects: s.shared_effects }), isError: false, change: [...new Set(parts)].join(', ') };
+        return { text: JSON.stringify({ ok: true, tempo_bpm: s.tempo_bpm, key: s.key, master: s.master, shared_effects: s.shared_effects }), isError: false, change: [...new Set(parts)].join(', ') };
       }
       default:
+        if (WRITING_TOOL_NAMES.has(name)) {
+          const { text, change } = runWritingTool(p, name, input, nameOf);
+          return { text, isError: false, change };
+        }
         throw new ToolError(`Unknown tool ${name}.`);
     }
   } catch (e) {
-    if (e instanceof ToolError) return { text: e.message, isError: true };
+    if (e instanceof ToolError || e instanceof WritingError) return { text: e.message, isError: true };
     throw e;
   }
 }

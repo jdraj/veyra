@@ -366,3 +366,12 @@ as for pattern clips.
 - **One round trip** when possible: the prompt asks for all tool calls plus the short answer in one reply. If the reply has text and every tool worked, the loop stops there; the tool results stay at the end of the conversation and the next question is appended to that same user turn, so the history stays valid for both providers.
 - **Quick fixes instead of a local model**: a local language model would be gigabytes and slow on a CPU. Instead, nine common moves are fixed rules (src/ai/quick.ts) built on the same tools, relative to current settings so they stack. Typed text goes to them only when it is just that request plus filler words and the focused sound's name; anything else goes to the AI, so nothing is guessed.
 - **Timeouts**: Gemini 40 s per request (then the next lighter model), Claude 60 s with one retry. Busy waits are shorter (1 s, 2.5 s).
+
+## 39. AI music writing (phase A3)
+
+- **Notes only when asked**: Jai's rule from the AI plan. The writing tools are always offered, and the instructions say to use them only for requests for music; sound and mix requests never change notes or steps. Everything is still one undo step with Keep / Undo.
+- **Tool shapes chosen for one reply**: drum rows as a character string (the same X/x/o/- as the built-in beat sets, repeated to fill), notes in beats with note names ("C4"), and a new channel can be named as the write_notes target in the same reply, so a whole beat plus a part lands in one round trip.
+- **New pattern by default** when the current one has the user's work, so nothing of theirs is overwritten.
+- **Context**: the project summary now includes the current pattern's drum rows and notes (up to 96 notes per part) and the play mode, so the AI can build on what is there and tell the user how to hear it in Song mode.
+- **Channel creation** moved to a pure helper (src/project/newChannel.ts) shared by the UI and the AI tools.
+

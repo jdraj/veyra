@@ -11,11 +11,12 @@ const run = (p: Project, name: string, input: unknown) => runTool(p, name, input
 const drums = (p: Project) => p.channels.find((c) => c.kind === 'drums') as DrumChannel;
 
 describe('AI assistant tools', () => {
-  it('has a tool for each control, and none for notes, steps or the arrangement', () => {
+  it('has a tool for each control and the writing tools, but none for the arrangement', () => {
     const tools = aiTools().map((t) => t.name);
     expect(tools).toContain('set_eq');
     expect(tools).toContain('add_effect_preset');
-    expect(tools.some((n) => /note|step|pattern|clip/.test(n))).toBe(false);
+    expect(tools).toEqual(expect.arrayContaining(['write_notes', 'set_drum_steps', 'set_pattern', 'add_instrument']));
+    expect(tools.some((n) => /clip|arrange|timeline/.test(n))).toBe(false);
     for (const t of aiTools()) expect(t.input_schema.type).toBe('object');
   });
 
