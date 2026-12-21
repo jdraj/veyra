@@ -1158,7 +1158,7 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   await page.getByTestId('ai-input').press('Enter');
   await page.waitForFunction(() => window.__veyra.history.get().channels[0].pads[0].eq?.high === 6);
   assert.equal(await page.evaluate(() => window.__aiRequests.length), 1, 'quick fixes never call the AI');
-  assert.match(await page.getByTestId('ai-messages').textContent(), /quick fix/);
+  assert.match(await page.getByTestId('ai-messages').textContent(), /done instantly, without the AI/);
   await page.screenshot({ path: 'test-results/ai-quick.png' });
 
   // The next question carries the earlier tool result along with it.
