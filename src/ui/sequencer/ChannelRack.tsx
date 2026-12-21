@@ -4,11 +4,11 @@ import { INSTRUMENTS } from '../../packs/builtin';
 import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
-import { clearPattern, deletePattern, duplicatePattern, newPattern, clearPadInPattern, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
+import { addDrumSound, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
 import { openMenu } from '../components/ContextMenu';
 import { Knob } from '../components/Knob';
 import { useFrame } from '../components/useFrame';
-import { engine, kit, setSession, useActiveKey, useProject, useSession } from '../state';
+import { engine, history, kit, setSession, useActiveKey, useProject, useSession } from '../state';
 import { useLibrary } from '../library';
 import type { Pattern } from '../../project/model';
 import { addFxPreset } from '../shaping';
@@ -16,12 +16,20 @@ import { openShaper } from '../shaper/SoundShaper';
 
 /**
  * The channel rack: one row per drum sound, one cell per 16th step.
- * Click to add or remove a step, drag to paint, scroll over a step to change
- * its velocity, right-click a step for velocity presets.
+ * Click or drag to add steps (or to remove them, starting on a lit step),
+ * right-click or right-drag to remove, scroll over a step to change its velocity.
  */
 
 const DEFAULT_VELOCITY = 100;
 let gesture = 0;
+
+/** Let a row shrink away before it's removed (skipped when motion is turned down). */
+export function leaveRow(e: React.SyntheticEvent, then: () => void): void {
+  const row = (e.currentTarget as HTMLElement).closest('.rack-row') as HTMLElement | null;
+  if (!row || matchMedia('(prefers-reduced-motion: reduce)').matches) { then(); return; }
+  row.classList.add('row-out');
+  setTimeout(then, 130);
+}
 
 export function ChannelRack() {
   const project = useProject();
@@ -31,11 +39,12 @@ export function ChannelRack() {
   const drums = project.channels.find((c): c is DrumChannel => c.kind === 'drums');
   const instruments = project.channels.filter(isInstrument);
   const selKey = useActiveKey();
-  const [showAll, setShowAll] = useState(false);
   const rackDrop = useDropTarget(
-    (p) => p.kind !== 'sound',
+    (p) => p.kind !== 'fx-preset',
     (p) => {
-      if (p.kind === 'synth-preset') loadSynthPreset(p.preset, true);
+      // A sound dropped between rows becomes a new drum sound in the rack.
+      if (p.kind === 'sound') addDrumSound(undefined, p.soundId);
+      else if (p.kind === 'synth-preset') loadSynthPreset(p.preset, true);
       else if (p.kind === 'instrument') addInstrument(p.preset);
       else if (p.kind === 'beat') addBeatSet(p.beat);
       else if (p.kind === 'set') addStarterSet(p.set);
@@ -44,6 +53,17 @@ export function ChannelRack() {
   const [renaming, setRenaming] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const paint = useRef<{ value: number; key: string } | null>(null);
+  // Steps that were just switched off, for their pop-out.
+  const [fading, setFading] = useState<ReadonlySet<string>>(new Set());
+  const fadeOut = (pad: number, step: number) => {
+    const id = `${pad}-${step}`;
+    setFading((f) => new Set(f).add(id));
+    setTimeout(() => setFading((f) => { const n = new Set(f); n.delete(id); return n; }), 180);
+  };
+  const setCell = (pad: number, step: number, value: number, key: string) => {
+    if (value === 0 && pattern.rows[pad][step] > 0) fadeOut(pad, step);
+    setStep(pad, step, value, key);
+  };
   const lastCol = useRef(-1);
 
   // Highlight the step being played.
@@ -59,31 +79,31 @@ export function ChannelRack() {
   });
 
   if (!drums) return null;
-  const used = new Set(pattern.rows.flatMap((row, i) => (row.some((v) => v > 0) ? [i] : [])));
-  const visible = drums.pads.map((_, i) => i).filter((i) => showAll || i < 8 || used.has(i));
+  // A sound taken out of the rack still shows while this pattern uses it (a beat set or a recording can).
+  const used = new Set(pattern.rows.flatMap((row, i) => (row.some((v) => v > 0) || notesOf(pattern, padNoteKey(i)).length ? [i] : [])));
+  const visible = drums.pads.map((_, i) => i).filter((i) => !drums.pads[i].hidden || used.has(i));
 
   const onCellDown = (e: React.PointerEvent, pad: number, step: number) => {
-    if (e.button !== 0) return;
-    const value = pattern.rows[pad][step] > 0 ? 0 : DEFAULT_VELOCITY;
+    if (e.button !== 0 && e.button !== 2) return;
+    // Left button paints (or erases, starting on a lit step); the right button always erases.
+    const value = e.button === 2 || pattern.rows[pad][step] > 0 ? 0 : DEFAULT_VELOCITY;
     paint.current = { value, key: `paint-${++gesture}` };
-    setStep(pad, step, value, paint.current.key);
-    if (value > 0 && !engine?.isPlaying) engine?.triggerPad(pad, value / 127);
+    setCell(pad, step, value, paint.current.key);
+    if (value > 0 && !engine?.isPlaying) engine?.previewPad(pad, value / 127);
     (e.target as Element).releasePointerCapture?.(e.pointerId);
   };
   const onCellEnter = (e: React.PointerEvent, pad: number, step: number) => {
-    if (e.buttons !== 1 || !paint.current) return;
-    setStep(pad, step, paint.current.value, paint.current.key);
+    if ((e.buttons !== 1 && e.buttons !== 2) || !paint.current) return;
+    if ((pattern.rows[pad][step] > 0) === (paint.current.value > 0)) return;
+    setCell(pad, step, paint.current.value, paint.current.key);
   };
   const onCellWheel = (e: React.WheelEvent, pad: number, step: number) => {
     const v = pattern.rows[pad][step];
     if (v <= 0) return;
     setStep(pad, step, Math.min(127, Math.max(1, v - Math.sign(e.deltaY) * 8)), `vel-${pad}-${step}`);
   };
-  /** Right-click removes a step. */
-  const onCellMenu = (e: React.MouseEvent, pad: number, step: number) => {
-    e.preventDefault();
-    if (pattern.rows[pad][step] > 0) setStep(pad, step, 0);
-  };
+  /** Right-click removes a step (done on pointer down, so a right-drag erases a run). */
+  const onCellMenu = (e: React.MouseEvent) => e.preventDefault();
 
   return (
     <div className="rack" onPointerUp={() => { paint.current = null; }}>
@@ -120,9 +140,8 @@ export function ChannelRack() {
         <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 34 }}>{pattern.swing}%</span>
         <button className="btn small" onClick={clearPattern} title="Remove every drum step in this pattern (piano roll notes stay)">Clear</button>
         <span className="hint-right">
-          {session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click to add steps, right-click to remove, scroll a step for velocity. Right-click a name to clear or delete it'}
+          {session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click or drag to add steps, right-click or right-drag to remove, scroll a step for velocity. Right-click a name to remove it'}
         </span>
-        <button className="btn small ghost" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Show fewer rows' : 'Show all 16'}</button>
       </div>
 
       <div className={`rack-grid${rackDrop.over ? ' drop' : ''}`} ref={grid} style={{ ['--steps' as string]: pattern.steps }} data-testid="rack" {...rackDrop.props}>
@@ -136,7 +155,7 @@ export function ChannelRack() {
                 {pattern.rows[pad].map((v, step) => (
                   <div
                     key={step}
-                    className={`step${v > 0 ? ' on' : ''}${Math.floor(step / 4) % 2 ? ' alt' : ''}`}
+                    className={`step${v > 0 ? ' on' : fading.has(`${pad}-${step}`) ? ' out' : ''}${Math.floor(step / 4) % 2 ? ' alt' : ''}`}
                     data-step={step}
                     data-testid={`step-${pad + 1}-${step + 1}`}
                     style={v > 0 ? { ['--vel' as string]: 0.35 + 0.65 * (v / 127) } : undefined}
@@ -144,7 +163,7 @@ export function ChannelRack() {
                     onPointerDown={(e) => onCellDown(e, pad, step)}
                     onPointerEnter={(e) => onCellEnter(e, pad, step)}
                     onWheel={(e) => onCellWheel(e, pad, step)}
-                    onContextMenu={(e) => onCellMenu(e, pad, step)}
+                    onContextMenu={onCellMenu}
                   />
                 ))}
               </div>
@@ -167,10 +186,10 @@ function RackName({ pad, name, selected, notes, fx }: { pad: number; name?: stri
   return (
     <button
       className={`rack-name${over ? ' drop' : ''}${name ? '' : ' missing'}${selected ? ' selected' : ''}`}
-      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click clears it from this pattern. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
-      onPointerDown={(e) => { if (e.button === 0) { engine?.triggerPad(pad, 0.85); selectPad(pad); } }}
+      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click removes it from the rack. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
+      onPointerDown={(e) => { if (e.button === 0) { engine?.previewPad(pad, 0.85); selectPad(pad); } }}
       onDoubleClick={() => openPianoRoll(padNoteKey(pad))}
-      onContextMenu={(e) => { e.preventDefault(); clearPadInPattern(pad); }}
+      onContextMenu={(e) => { e.preventDefault(); leaveRow(e, () => removePadFromRack(pad)); }}
       data-testid={`rack-name-${pad + 1}`}
       {...dropProps}
     >
@@ -209,7 +228,7 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
   const notes = notesOf(pattern, ch.id);
   const pitches = notes.map((n) => n.pitch);
   const lo = Math.min(...pitches, 60), hi = Math.max(...pitches, 61);
-  const menu = (e: React.MouseEvent) => { e.preventDefault(); deleteChannel(ch.id); };
+  const menu = (e: React.MouseEvent) => { e.preventDefault(); leaveRow(e, () => deleteChannel(ch.id)); };
   return (
     <div className={`rack-row synth-row${selected ? ' selected' : ''}${ch.mute ? ' muted' : ''}${drop.over ? ' drop' : ''}`} data-testid={`channel-${ch.id}`} {...drop.props}>
       {renaming ? (
@@ -264,8 +283,12 @@ export function addChannelMenu(e: React.MouseEvent): void {
 }
 
 export function addChannelMenuAt(x: number, y: number): void {
+  const drums = history.get().channels.find((c): c is DrumChannel => c.kind === 'drums');
+  const removed = drums ? drums.pads.flatMap((p, i) => (p.hidden ? [i] : [])) : [];
   openMenu(x, y, [
     { label: 'Synth (empty)', action: () => addChannel({ kind: 'synth' }) },
     ...INSTRUMENTS.map((i) => ({ label: i.name, action: () => addInstrument(i) })),
+    // Drum sounds that aren't in the rack; each one is an MPK pad.
+    ...removed.map((pad) => ({ label: `Drum: ${kit?.sounds.get(drums!.pads[pad].soundId)?.name ?? `Sound ${pad + 1}`}`, action: () => { addDrumSound(pad); } })),
   ], 'Add a channel');
 }

@@ -121,11 +121,11 @@ function EnvelopePage({ target }: { target: string }) {
                 type="range" min={-24} max={24} step={1} value={shape.pitch}
                 aria-label="Tune (semitones)"
                 onChange={(e) => setShape(target, { pitch: Number(e.target.value) }, `tune-${target}`)}
-                onPointerUp={() => { if (pad !== null && !engine?.isPlaying) engine?.triggerPad(pad, 0.9); }}
+                onPointerUp={() => { if (pad !== null && !engine?.isPlaying) engine?.previewPad(pad, 0.9); }}
               />
               <b>{shape.pitch > 0 ? '+' : ''}{shape.pitch} st</b>
             </label>
-            <button className="btn small" onClick={() => pad !== null && engine?.triggerPad(pad, 0.9)}>Play</button>
+            <button className="btn small" onClick={() => pad !== null && engine?.previewPad(pad, 0.9)}>Play</button>
           </>
         )}
       </div>

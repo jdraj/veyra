@@ -340,6 +340,54 @@ function TrackHeads({ project }: { project: Project }) {
   );
 }
 
+// ---------- pop in / pop out ----------
+
+const POP_IN_MS = 170;
+const POP_OUT_MS = 140;
+const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seen: Map<string, { start: number; lane: number; len: number; audio: boolean }> | null = null;
+const born = new Map<string, number>();
+let ghosts: { start: number; lane: number; len: number; audio: boolean; at: number }[] = [];
+
+/** Notice clips that came or went since the last frame. A big change at once (opening a project, a big undo) doesn't animate. */
+function trackClips(p: Project, now: number): void {
+  const next = new Map<string, { start: number; lane: number; len: number; audio: boolean }>();
+  for (const c of p.clips) {
+    const pat = p.patterns.find((q) => q.id === c.patternId);
+    if (pat) next.set(c.id, { start: c.start, lane: c.lane, len: clipLength(c, pat), audio: false });
+  }
+  for (const a of p.audioClips) next.set(a.id, { start: a.start, lane: a.lane, len: audioClipTicks(a, p.tempo), audio: true });
+  if (seen && !reduceMotion) {
+    const added = [...next.keys()].filter((id) => !seen!.has(id));
+    const gone = [...seen.entries()].filter(([id]) => !next.has(id));
+    if (added.length + gone.length <= 6) {
+      for (const id of added) born.set(id, now);
+      for (const [, g] of gone) ghosts.push({ ...g, at: now });
+    }
+  }
+  seen = next;
+  ghosts = ghosts.filter((g) => now - g.at < POP_OUT_MS);
+  for (const [id, t] of born) if (now - t > POP_IN_MS) born.delete(id);
+}
+
+/** 0..1 through a clip's pop-in; 1 when settled. */
+function popIn(id: string, now: number): number {
+  const t = born.get(id);
+  return t === undefined ? 1 : Math.min(1, (now - t) / POP_IN_MS);
+}
+
+function easeOutBack(t: number): number {
+  const c = 1.6;
+  return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+}
+
+/** Scale a clip's drawing around its centre. */
+function popTransform(g: CanvasRenderingContext2D, cx: number, cy: number, cw: number, ch: number, scale: number): void {
+  g.translate(cx + cw / 2, cy + ch / 2);
+  g.scale(scale, scale);
+  g.translate(-(cx + cw / 2), -(cy + ch / 2));
+}
+
 function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p: Project, v: { scroll: number; pxPerTick: number }, pos: number) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = C.bg;
@@ -412,6 +460,20 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
   g.fillStyle = C.line;
   for (let l = 1; l <= LANES; l++) g.fillRect(0, TOP + l * LANE_H, w, 1);
 
+  // Clips that just appeared pop in; ones just deleted shrink away.
+  const now = performance.now();
+  trackClips(p, now);
+  for (const gh of ghosts) {
+    const t = (now - gh.at) / POP_OUT_MS;
+    const cx = x(gh.start), cw = gh.len * v.pxPerTick, cy = TOP + gh.lane * LANE_H + 3, ch = LANE_H - 6;
+    g.save();
+    popTransform(g, cx, cy, cw, ch, 1 - 0.12 * t);
+    g.globalAlpha = 0.8 * (1 - t);
+    g.fillStyle = gh.audio ? 'rgba(244,244,247,0.12)' : 'rgba(139,92,246,0.3)';
+    g.fillRect(cx, cy, cw, ch);
+    g.restore();
+  }
+
   // Clips.
   for (const clip of p.clips) {
     const pat = p.patterns.find((q) => q.id === clip.patternId);
@@ -421,6 +483,8 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     const cx = x(clip.start), cw = clen * v.pxPerTick;
     if (cx > w || cx + cw < 0) continue;
     const cy = TOP + clip.lane * LANE_H + 3, ch = LANE_H - 6;
+    const pop = popIn(clip.id, now);
+    if (pop < 1) { g.save(); popTransform(g, cx, cy, cw, ch, 0.86 + 0.14 * easeOutBack(pop)); }
     const sel = pat.id === p.currentPatternId;
     // Clips on a muted (or not soloed) track are drawn faded.
     g.globalAlpha = laneAudible(p, clip.lane) ? 1 : 0.35;
@@ -455,6 +519,7 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
       for (const n of pnotes) g.fillRect(ox + n.start * v.pxPerTick, cy + 13 + (1 - (n.pitch - lo) / span) * (ch - 26), Math.max(1, n.length * v.pxPerTick - 1), 1.5);
     }
     g.restore();
+    if (pop < 1) g.restore();
     g.globalAlpha = 1;
   }
 
@@ -465,6 +530,8 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     const cx = x(a.start), cw = len * v.pxPerTick;
     if (cx > w || cx + cw < 0) continue;
     const cy = TOP + a.lane * LANE_H + 3, ch = LANE_H - 6;
+    const pop = popIn(a.id, now);
+    if (pop < 1) { g.save(); popTransform(g, cx, cy, cw, ch, 0.86 + 0.14 * easeOutBack(pop)); }
     g.globalAlpha = laneAudible(p, a.lane) ? 1 : 0.35;
     g.fillStyle = 'rgba(244,244,247,0.08)';
     g.fillRect(cx, cy, cw, ch);
@@ -494,6 +561,7 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.fillStyle = '#e4e4ea';
     g.fillText(kit?.sounds.get(a.soundId)?.name ?? 'Missing sample', cx + 5, cy + 9);
     g.restore();
+    if (pop < 1) g.restore();
     g.globalAlpha = 1;
   }
 

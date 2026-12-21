@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { clearPadInPattern, copyClip, deleteClip, duplicateClip, loadPadSample, makeClipUnique, pasteClip, resetPadSound } from '../actions';
+import { clearPadInPattern, removePadFromRack, copyClip, deleteClip, duplicateClip, loadPadSample, makeClipUnique, pasteClip, resetPadSound } from '../actions';
 import { addChannelMenuAt } from '../sequencer/ChannelRack';
 import { Glyph, Icon, Logo } from '../components/icons';
 import { bridge } from '../platform';
@@ -47,6 +47,7 @@ export function MenuBar() {
         { label: 'Load sample onto this drum sound...', run: () => loadPadSample(pad) },
         { label: 'Reset drum sound to the starter sound', run: () => resetPadSound(pad) },
         { label: 'Clear drum sound in this pattern', run: () => clearPadInPattern(pad) },
+        { label: 'Remove drum sound from the rack', run: () => removePadFromRack(pad) },
       ];
     }
     const ch = p.channels.find((c) => c.id === s.selectedChannel);
@@ -163,7 +164,7 @@ const SHORTCUTS: [string, string][] = [
   ['F8', 'Sound shaper: envelope, EQ and effects'],
   ['F6 / F9', 'Channel rack / Mixer'],
   ['F2', 'Rename the selected channel'],
-  ['Right-click', 'Delete: a clip, a channel, a step; clears a drum sound in this pattern'],
+  ['Right-click', 'Delete: a clip, a channel, a drum sound, a step (right-drag erases a run of steps)'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['Ctrl+N / O / S', 'New / open / save'],
   ['Ctrl+E', 'Export audio'],

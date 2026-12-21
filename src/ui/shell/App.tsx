@@ -19,6 +19,7 @@ import { StatusBar } from './StatusBar';
 import { HelpDialog, MenuBar } from './MenuBar';
 import { UpdateSaveDialog } from './Updates';
 import { DragGhost } from '../components/drag';
+import { AskDialogHost } from '../components/AskDialog';
 import { openPianoRoll } from '../channels';
 
 export function App() {
@@ -106,6 +107,7 @@ export function App() {
       <ContextMenuHost />
       {session.exportOpen && <ExportDialog />}
       {session.updatePrompt && <UpdateSaveDialog />}
+      <AskDialogHost />
       {session.restore && session.audioReady && (
         <div className="modal-back">
           <div className="modal" role="dialog" aria-label="Restore unsaved work" data-testid="restore-dialog">

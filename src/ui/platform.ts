@@ -4,6 +4,9 @@ export interface VeyraBridge {
   saveProject(json: string, path: string | null, saveAs: boolean, suggestedName: string): Promise<{ path: string } | null>;
   openProject(): Promise<{ path: string; json: string } | null>;
   setDirty(dirty: boolean): void;
+  /** The window's X was pressed with unsaved changes; answer with quit(). */
+  onCloseRequest(fn: () => void): () => void;
+  quit(discard: boolean): void;
   saveAudio(data: ArrayBuffer, suggestedName: string): Promise<{ path: string } | null>;
   autosave: {
     write(json: string): Promise<void>;

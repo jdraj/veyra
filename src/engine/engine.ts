@@ -33,6 +33,11 @@ type Listener = (e: EngineEvent) => void;
 
 const CHOKE_GROUPS: Record<string, number> = { 'hat-closed': 1, 'hat-open': 1 };
 
+/** Clicking a sample plays at most this long, so a whole song never runs on with no way to stop it. */
+export const PREVIEW_SECONDS = 5;
+const PREVIEW_FADE_IN = 0.008;
+const PREVIEW_FADE_OUT = 0.6;
+
 export class Engine {
   readonly scheduler: Scheduler;
   readonly metronome: MetronomeSource;
@@ -69,6 +74,8 @@ export class Engine {
   private stoppedTick = 0;
   private playStartTick = 0;
   private previewSrc: AudioBufferSourceNode | null = null;
+  private previewAmp: GainNode | null = null;
+  private previewStop: ((t: number) => void) | null = null;
 
   constructor(readonly ctx: BaseAudioContext, project: Project, private readonly kit: LoadedKit, private readonly live = true) {
     this.project = project;
@@ -235,6 +242,7 @@ export class Engine {
 
   /** Stop and return to where playback started. Stop while stopped goes to the start. */
   stop(): void {
+    this.stopPreview();
     if (!this.isPlaying) {
       this.stoppedTick = this.project.loop.enabled ? this.project.loop.start : 0;
       this.emit({ type: 'transport', playing: false });
@@ -312,6 +320,31 @@ export class Engine {
     this.emit({ type: 'pad', pad, velocity });
   }
 
+  /**
+   * Hear a drum sound when you click it. A long sample (a whole song, say)
+   * stops after PREVIEW_SECONDS with a fade; a new click cuts the last one.
+   */
+  previewPad(pad: number, velocity = 0.85): void {
+    this.resume();
+    this.stopPreview();
+    const t = this.ctx.currentTime;
+    this.previewStop = this.drums.trigger(pad, velocity, t, { pitch: 60, end: t + PREVIEW_SECONDS, fadeIn: PREVIEW_FADE_IN, fadeOut: PREVIEW_FADE_OUT });
+  }
+
+  /** Silence any preview straight away (Stop does this too). */
+  stopPreview(): void {
+    const t = this.ctx.currentTime;
+    this.previewStop?.(t);
+    this.previewStop = null;
+    const src = this.previewSrc;
+    if (src) {
+      this.previewAmp?.gain.cancelScheduledValues(t);
+      this.previewAmp?.gain.setTargetAtTime(0, t, 0.015);
+      try { src.stop(t + 0.1); } catch { /* already stopped */ }
+      this.previewSrc = null;
+    }
+  }
+
   noteOn(note: number, velocity = 0.8): void {
     this.resume();
     const t = this.ctx.currentTime;
@@ -357,16 +390,28 @@ export class Engine {
     this.emit({ type: 'notes', notes: [] });
   }
 
+  /** Hear a sample from the browser: at most PREVIEW_SECONDS, faded in and out when it's longer. */
   previewSound(soundId: string): void {
     const s = this.kit.sounds.get(soundId);
     if (!s) return;
     this.resume();
-    this.previewSrc?.stop();
+    this.stopPreview();
+    const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = s.buffer;
-    src.connect(this.previewOut);
-    src.start();
+    const amp = this.ctx.createGain();
+    if (s.buffer.duration > PREVIEW_SECONDS) {
+      amp.gain.setValueAtTime(0, t);
+      amp.gain.linearRampToValueAtTime(1, t + PREVIEW_FADE_IN);
+      amp.gain.setValueAtTime(1, t + PREVIEW_SECONDS - PREVIEW_FADE_OUT);
+      amp.gain.linearRampToValueAtTime(0, t + PREVIEW_SECONDS);
+      src.stop(t + PREVIEW_SECONDS + 0.01);
+    }
+    src.connect(amp).connect(this.previewOut);
+    src.start(t);
+    src.onended = () => { amp.disconnect(); if (this.previewSrc === src) this.previewSrc = null; };
     this.previewSrc = src;
+    this.previewAmp = amp;
   }
 
   /** Hear a synth preset without loading it: a short phrase on a throwaway synth. */

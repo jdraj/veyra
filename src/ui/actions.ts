@@ -8,6 +8,7 @@ import { activeKey, addEngineListener, engine, history, kit, noteListeners, padH
 import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
 import { openMenu } from './components/ContextMenu';
 import { useDropTarget } from './components/drag';
+import { ask } from './components/AskDialog';
 import { useState } from 'react';
 
 /** Every edit the channel rack, browser and timeline can make, as undoable actions. */
@@ -403,6 +404,53 @@ export function clearPadInPattern(pad: number): void {
   toast(`Cleared ${name} in this pattern. Ctrl+Z brings it back.`);
 }
 
+/**
+ * Take a drum sound out of the channel rack, the way deleting a channel
+ * works: its steps and notes go from every pattern. Its MPK pad still plays
+ * it, and "Add channel" or Ctrl+Z brings it back.
+ */
+export function removePadFromRack(pad: number): void {
+  const p = history.get();
+  const d = p.channels.find((c): c is DrumChannel => c.kind === 'drums');
+  if (!d?.pads[pad]) return;
+  const name = kit?.sounds.get(d.pads[pad].soundId)?.name ?? `Sound ${pad + 1}`;
+  const key = padNoteKey(pad);
+  update(`Remove ${name}`, (x) => {
+    const dd = x.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
+    dd.pads[pad].hidden = true;
+    for (const pt of x.patterns) {
+      pt.rows[pad] = pt.rows[pad].map(() => 0);
+      delete pt.notes[key];
+    }
+  });
+  if (session.selectedChannel === key) {
+    const after = history.get();
+    const dd = after.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
+    const nextPad = dd.pads.findIndex((x) => !x.hidden);
+    const inst = after.channels.find((c) => c.kind !== 'drums');
+    setSession({ selectedChannel: nextPad >= 0 ? padNoteKey(nextPad) : inst?.id ?? key });
+  }
+  toast(`Removed ${name} from the rack. Ctrl+Z brings it back.`);
+}
+
+/** Put a drum sound back in the rack, optionally loading a sound onto it. Returns the pad, or null when all 16 are in use. */
+export function addDrumSound(pad?: number, soundId?: string): number | null {
+  const d = history.get().channels.find((c): c is DrumChannel => c.kind === 'drums');
+  const at = pad ?? d?.pads.findIndex((x) => x.hidden) ?? -1;
+  if (!d || at < 0 || !d.pads[at]) {
+    toast('All 16 drum sounds are in the rack (one per MPK pad). Drop a sound onto a name to swap it.', 'error');
+    return null;
+  }
+  const name = kit?.sounds.get(soundId ?? d.pads[at].soundId)?.name ?? `Sound ${at + 1}`;
+  update(`Add ${name}`, (x) => {
+    const dd = x.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
+    delete dd.pads[at].hidden;
+    if (soundId) dd.pads[at].soundId = soundId;
+  });
+  setSession({ selectedChannel: padNoteKey(at) });
+  return at;
+}
+
 /** Load a sample from a file onto a drum sound. */
 export function loadPadSample(pad: number): void {
   void pickAudioFiles(AUDIO_ACCEPT, false).then((f) => importSamples(f, pad));
@@ -473,7 +521,15 @@ export async function deleteSample(id: string): Promise<void> {
   const p = history.get();
   const used = p.channels.some((c) => c.kind === 'drums' && c.pads.some((pd) => pd.soundId === id)) || p.audioClips.some((a) => a.soundId === id);
   const name = kit.sounds.get(id)?.name ?? 'This sample';
-  if (used && !window.confirm(`${name} is used in this project (on a pad or the timeline). Remove it from your library anyway? It will go silent.`)) return;
+  if (used) {
+    const choice = await ask({
+      title: `Remove ${name} from your library?`,
+      body: 'It is used in this project (on a pad or the timeline), so those places will go silent.',
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'remove', primary: true, danger: true }],
+      cancel: 'cancel',
+    });
+    if (choice !== 'remove') return;
+  }
   await removeSample(kit, id);
   engine?.applyProject(history.get());
 }

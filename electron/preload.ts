@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld('veyra', {
     ipcRenderer.invoke('project:save', json, path, saveAs, suggestedName),
   openProject: () => ipcRenderer.invoke('project:open'),
   setDirty: (dirty: boolean) => ipcRenderer.send('project:dirty', dirty),
+  onCloseRequest: (fn: () => void) => {
+    const h = () => fn();
+    ipcRenderer.on('app:closeRequest', h);
+    return () => ipcRenderer.removeListener('app:closeRequest', h);
+  },
+  quit: (discard: boolean) => ipcRenderer.send('app:quit', discard),
   saveAudio: (data: ArrayBuffer, suggestedName: string) => ipcRenderer.invoke('file:saveAudio', data, suggestedName),
   autosave: {
     write: (json: string) => ipcRenderer.invoke('autosave:write', json),

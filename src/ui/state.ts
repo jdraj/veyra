@@ -11,6 +11,7 @@ import { renderOffline } from '../engine/render/offline';
 import { getTarget } from '../project/targets';
 import { bridge, downloadFile, pickTextFile } from './platform';
 import { loadLibrary } from './library';
+import { ask } from './components/AskDialog';
 
 /**
  * App-wide state and the glue between the three independent parts:
@@ -358,12 +359,54 @@ export async function saveProject(saveAs = false, quiet = false): Promise<void> 
   }
 }
 
-function confirmDiscard(): boolean {
-  return !history.dirty || window.confirm('Discard unsaved changes to this project?');
+/** Before the project is replaced: offer to save it first. Resolves false to stay. */
+async function confirmDiscard(): Promise<boolean> {
+  if (!history.dirty) return true;
+  const choice = await ask({
+    title: `Save changes to ${history.get().name}?`,
+    body: 'Your latest changes aren\'t saved yet.',
+    buttons: [
+      { label: 'Cancel', value: 'cancel' },
+      { label: 'Don\'t save', value: 'discard', danger: true },
+      { label: 'Save', value: 'save', primary: true },
+    ],
+    cancel: 'cancel',
+    testId: 'discard-dialog',
+  });
+  if (choice === 'cancel') return false;
+  if (choice === 'save') {
+    await saveProject();
+    return !history.dirty; // the save was cancelled: stay
+  }
+  return true;
 }
 
+/** The window's X with unsaved changes: Save and quit, Don't save, or Cancel. */
+export async function requestClose(): Promise<void> {
+  if (!bridge) return;
+  if (!history.dirty) { bridge.quit(false); return; }
+  const choice = await ask({
+    title: `Save changes to ${history.get().name} before closing?`,
+    body: 'If you don\'t save, your latest changes will be lost.',
+    buttons: [
+      { label: 'Cancel', value: 'cancel' },
+      { label: 'Don\'t save', value: 'discard', danger: true },
+      { label: 'Save and quit', value: 'save', primary: true },
+    ],
+    cancel: 'cancel',
+    testId: 'close-dialog',
+  });
+  if (choice === 'cancel') return;
+  if (choice === 'save') {
+    await saveProject();
+    if (history.dirty) return; // the save was cancelled: stay
+  }
+  bridge.quit(choice === 'discard');
+}
+bridge?.onCloseRequest(() => void requestClose());
+
 export async function openProject(): Promise<void> {
-  if (!confirmDiscard()) return;
+  if (!(await confirmDiscard())) return;
   let picked: { path: string | null; text: string } | null = null;
   if (bridge) {
     const res = await bridge.openProject();
@@ -389,8 +432,8 @@ export async function openProject(): Promise<void> {
   }
 }
 
-export function newProject(): void {
-  if (!confirmDiscard()) return;
+export async function newProject(): Promise<void> {
+  if (!(await confirmDiscard())) return;
   engine?.stop();
   engine?.panic();
   history.reset(createDefaultProject());

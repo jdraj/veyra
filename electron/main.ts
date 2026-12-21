@@ -24,6 +24,7 @@ protocol.registerSchemesAsPrivileged([
 let win: BrowserWindow | null = null;
 const autosavePath = () => path.join(app.getPath('userData'), 'autosave.veyra');
 let dirty = false;
+let allowClose = false;
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -46,19 +47,12 @@ function createWindow(): void {
   // Veyra draws its own menu bar (File, Edit, View, Help) inside the window.
   win.removeMenu();
 
+  // With unsaved changes, the app asks in its own window (Save and quit,
+  // Don't save, Cancel) and answers through 'app:quit'.
   win.on('close', (e) => {
-    if (!dirty || !win) return;
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: ['Cancel', 'Quit without saving'],
-      defaultId: 0,
-      cancelId: 0,
-      message: 'This project has unsaved changes.',
-      detail: 'If you quit now, your latest changes will be lost.',
-    });
-    if (choice === 0) e.preventDefault();
-    // You chose to throw the changes away, so don't offer them back next time.
-    else void rm(autosavePath(), { force: true });
+    if (!dirty || allowClose || !win || win.webContents.isCrashed()) return;
+    e.preventDefault();
+    win.webContents.send('app:closeRequest');
   });
 
   if (DEV_URL) void win.loadURL(DEV_URL);
@@ -135,6 +129,12 @@ app.whenReady().then(() => {
 
   ipcMain.on('project:dirty', (_e, value: boolean) => {
     dirty = value;
+  });
+  ipcMain.on('app:quit', async (_e, discard: boolean) => {
+    // You chose to throw the changes away, so don't offer them back next time.
+    if (discard) await rm(autosavePath(), { force: true });
+    allowClose = true;
+    win?.close();
   });
 
   setupUpdates();
