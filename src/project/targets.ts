@@ -1,6 +1,6 @@
 import { clampTempo } from '../engine/transport/timing';
 import { EFFECT_SPECS, formatParam, isEffectType, paramFromNorm, paramToNorm, type EffectType } from './effects';
-import { defaultSampled, findChannel, padOfKey, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
+import { defaultSampled, defaultSynth, findChannel, padOfKey, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
 
 /**
  * Every continuous control in Veyra (on-screen knob or hardware knob) points
@@ -173,7 +173,7 @@ export function getTarget(id: string): ControlTarget | undefined {
     const [, chId, key] = m;
     const def = SYNTH_PARAMS[key as SynthKey];
     return {
-      id, label: `Synth ${def.label.toLowerCase()}`,
+      id, label: `Synth ${def.label.toLowerCase()}`, defaultNorm: def.map.from(defaultSynth()[key as SynthKey] as number),
       get: (p) => {
         const s = synthOf(p, chId);
         return s ? def.map.from(s.synth[key as SynthKey]) : 0;
