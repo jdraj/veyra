@@ -358,3 +358,11 @@ as for pattern clips.
 - **Hover tips** take over each control's `title` the first time the pointer rests on it (moving it to `data-tip`, keeping an accessible name), so every existing title gets the new look without touching components. A shortcut written as "(F8)" or "(Ctrl+K)" becomes a key cap.
 - **Open recent** keeps up to 8 paths in the app's data folder. The window can only ask to reopen a path on that list, never an arbitrary file.
 - **Copy in the AI chat**: the app's global Ctrl+C (copy clip) now steps aside when text is selected or the focus is in the chat. Electron has no right-click menu of its own, so the main process shows Cut / Copy / Paste / Select all for editable fields and selected text only.
+
+## 38. AI response time
+
+- **Where the wait went**: Gemini 3.x and Claude Opus think before answering by default (Gemini's newer models at a high level), every change took at least two round trips (tools, then a reply to confirm them), and a busy Gemini could take up to 120 s per attempt before falling back.
+- **Fast replies** (default on): Gemini `thinkingConfig.thinkingLevel: LOW` (MEDIUM when off), Claude `effort: low` (medium when off). A model that rejects a thinking level is asked again without one.
+- **One round trip** when possible: the prompt asks for all tool calls plus the short answer in one reply. If the reply has text and every tool worked, the loop stops there; the tool results stay at the end of the conversation and the next question is appended to that same user turn, so the history stays valid for both providers.
+- **Quick fixes instead of a local model**: a local language model would be gigabytes and slow on a CPU. Instead, nine common moves are fixed rules (src/ai/quick.ts) built on the same tools, relative to current settings so they stack. Typed text goes to them only when it is just that request plus filler words and the focused sound's name; anything else goes to the AI, so nothing is guessed.
+- **Timeouts**: Gemini 40 s per request (then the next lighter model), Claude 60 s with one retry. Busy waits are shorter (1 s, 2.5 s).

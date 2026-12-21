@@ -4,9 +4,11 @@ import { Glyph } from '../components/icons';
 import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
-import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+import { QUICK_FIXES, SONG_FIXES } from '../../ai/quick';
 
 const MODEL_KEY = 'veyra.aiModel';
+const FAST_KEY = 'veyra.aiFast';
 const loadModel = (): AiModel => {
   const m = localStorage.getItem(MODEL_KEY);
   return (AI_MODELS.find((x) => x.id === m)?.id ?? 'claude-opus-5-5');
@@ -45,7 +47,9 @@ export function AiPanel() {
   const [text, setText] = useState('');
   const [keyState, setKeyState] = useState<AiKeyStatus | null>(null);
   const [settings, setSettings] = useState(false);
+  const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) !== 'off');
   const list = useRef<HTMLDivElement>(null);
+  const elapsed = useElapsed(ai.startedAt);
 
   const desktop = !!bridge?.ai;
   useEffect(() => {
@@ -53,6 +57,7 @@ export function AiPanel() {
   }, [desktop]);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [ai.items.length, ai.busy, ai.live?.length]);
   useEffect(() => { try { localStorage.setItem(MODEL_KEY, model); } catch { /* ignore */ } }, [model]);
+  useEffect(() => { try { localStorage.setItem(FAST_KEY, fast ? 'on' : 'off'); } catch { /* ignore */ } }, [fast]);
 
   const target = activeKey(project, s.selectedChannel);
   const focus = scope === 'song' ? null : target;
@@ -60,7 +65,7 @@ export function AiPanel() {
   const ready = aiAvailable() && (!desktop || !!keyState?.keys[providerOf(model)]);
   const submit = () => {
     if (!text.trim() || ai.busy) return;
-    void askAi(text, focus, model);
+    void askAi(text, focus, model, { fast });
     setText('');
   };
 
@@ -91,7 +96,7 @@ export function AiPanel() {
         {!aiAvailable() ? (
           <div className="ai-note">The AI assistant works in the Veyra desktop app, where your API key can be stored safely.</div>
         ) : settings && desktop ? (
-          <AiSettings state={keyState} model={model} setModel={setModel} onChange={(st, done) => { setKeyState(st); setModel((m) => usable(m, st)); if (done && st.hasKey) setSettings(false); }} />
+          <AiSettings state={keyState} model={model} setModel={setModel} fast={fast} setFast={setFast} onChange={(st, done) => { setKeyState(st); setModel((m) => usable(m, st)); if (done && st.hasKey) setSettings(false); }} />
         ) : (
           <>
             <div className="ai-list" ref={list} aria-live="polite" data-testid="ai-messages">
@@ -110,7 +115,8 @@ export function AiPanel() {
               ))}
               {ai.busy && (
                 <div className="ai-msg assistant working">
-                  Working on it...
+                  Working on it... <span className="ai-timer" data-testid="ai-timer">{elapsed}s{ai.step > 1 ? `, step ${ai.step}` : ''}</span>
+                  {elapsed >= 15 && <div className="ai-slow">{providerOf(model) === 'gemini' ? 'Gemini is slow right now (busy servers are common on the free tier).' : 'This is taking longer than usual.'} You can Stop and try a quick fix below, or a lighter model in AI settings.</div>}
                   {!!ai.live?.length && <ul className="ai-changes">{ai.live.map((c) => <li key={c}>{c}</li>)}</ul>}
                 </div>
               )}
@@ -122,11 +128,16 @@ export function AiPanel() {
                 <button className="btn small on" onClick={keepAi} data-testid="ai-keep">Keep</button>
               </div>
             )}
+            <div className="ai-quick" role="group" aria-label="Quick fixes (instant, no AI needed)" data-testid="ai-quick">
+              {QUICK_FIXES.filter((f) => focus !== null || SONG_FIXES.includes(f.id)).map((f) => (
+                <button key={f.id} className="chip" disabled={ai.busy} onClick={() => quickFix(f.id, focus)} title={`${f.label}: instant, done by Veyra itself without the AI`}>{f.label}</button>
+              ))}
+            </div>
             <div className="ai-input">
               <textarea
                 value={text}
-                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Add your API key in AI settings first'}
-                disabled={!ready}
+                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Use a quick fix above, or add an API key in AI settings'}
+                disabled={!aiAvailable()}
                 rows={2}
                 aria-label="Message to the AI assistant"
                 onChange={(e) => setText(e.target.value)}
@@ -135,7 +146,7 @@ export function AiPanel() {
               />
               {ai.busy
                 ? <button className="btn" onClick={stopAi}>Stop</button>
-                : <button className="btn on" onClick={submit} disabled={!ready || !text.trim()} data-testid="ai-send">Send</button>}
+                : <button className="btn on" onClick={submit} disabled={!aiAvailable() || !text.trim()} data-testid="ai-send">Send</button>}
             </div>
             <div className="ai-foot">
               {providerOf(model) === 'gemini'
@@ -163,10 +174,12 @@ const PROVIDERS: { id: AiProvider; name: string; where: string; placeholder: str
   },
 ];
 
-function AiSettings({ state, model, setModel, onChange }: {
+function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
   state: AiKeyStatus | null;
   model: AiModel;
   setModel: (m: AiModel) => void;
+  fast: boolean;
+  setFast: (v: boolean) => void;
   onChange: (s: AiKeyStatus, done: boolean) => void;
 }) {
   return (
@@ -184,8 +197,25 @@ function AiSettings({ state, model, setModel, onChange }: {
           </option>
         ))}
       </select>
+      <label className="ai-fast">
+        <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} data-testid="ai-fast" />
+        <span><b>Fast replies</b>: the model thinks less before answering. Much quicker, and plenty for mixing moves. Turn off for tricky requests.</span>
+      </label>
+      <p className="ai-small">For the quickest answers: Gemini Flash Lite or Claude Haiku. Common moves (brighter, punchier, more space...) also have quick fix buttons that work instantly without any AI.</p>
     </div>
   );
+}
+
+/** Whole seconds since `start`, ticking while it is set. */
+function useElapsed(start: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (start === null) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [start]);
+  return start === null ? 0 : Math.max(0, Math.floor((now - start) / 1000));
 }
 
 function KeyRow({ provider: p, saved, onChange }: { provider: (typeof PROVIDERS)[number]; saved: boolean; onChange: (s: AiKeyStatus, done: boolean) => void }) {

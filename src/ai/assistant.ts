@@ -3,6 +3,7 @@ import { activeKey, history, kit, toast } from '../ui/state';
 import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
+import { QUICK_FIXES, matchQuickFix, runQuickFix, type QuickFixId } from './quick';
 
 /**
  * The AI assistant: one chat for the whole app that knows what you are
@@ -48,6 +49,7 @@ How to work:
 - Never change notes, drum steps, patterns or the arrangement. You have no tools for them. If the user asks for that, say it is coming in a later version and suggest what they could play or program.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
 - You cannot hear the audio. You reason from the settings. Be honest about that when it matters, and ask the user to listen and tell you how it sounds.
+- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting.
 - If a request is unclear, make your best reasonable change and say what you assumed, rather than asking first. The user can undo everything you did in one step.
 - After making changes, reply in plain language in 1 to 4 short sentences: what you changed (with the key numbers) and why. No headings, no tables. If you only answer a question, keep it just as short.`;
 
@@ -67,9 +69,13 @@ export interface AiState {
   live: string[] | null;
   /** The last reply's changes are on top of the undo history, waiting for Keep or Undo. */
   pending: { key: string; count: number } | null;
+  /** When the current request started (ms since epoch), for the timer. */
+  startedAt: number | null;
+  /** Which round trip to the model this is (1 = the first). */
+  step: number;
 }
 
-let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null };
+let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null, startedAt: null, step: 0 };
 let conversation: Msg[] = [];
 /** Which company's model the conversation so far was with. Switching starts its memory afresh (the chat on screen stays). */
 let conversationProvider: string | null = null;
@@ -87,7 +93,7 @@ export const aiStore = {
 };
 
 /** Sends one request to the model. Tests swap in a fake. */
-export type AiTransport = (req: { model: AiModel; system: string; messages: Msg[]; tools: Anthropic.Beta.BetaToolUnion[] }) => Promise<{ ok: true; message: Reply } | { ok: false; error: string }>;
+export type AiTransport = (req: { model: AiModel; system: string; messages: Msg[]; tools: Anthropic.Beta.BetaToolUnion[]; fast?: boolean }) => Promise<{ ok: true; message: Reply } | { ok: false; error: string }>;
 
 let transport: AiTransport | null = null;
 export function setAiTransport(t: AiTransport | null): void { transport = t; }
@@ -112,33 +118,65 @@ export function stopAi(): void {
   void bridge?.ai?.cancel();
 }
 
+/**
+ * Carry out a quick fix right away, without the AI (see quick.ts). It is one
+ * undo step with Keep / Undo, like an AI reply. `said` is what shows as the
+ * person's message.
+ */
+export function quickFix(id: QuickFixId, focus: string | null, said?: string): boolean {
+  if (state.busy) return false;
+  const p0 = history.get();
+  const target = focus === null ? null : activeKey(p0, focus);
+  const fix = QUICK_FIXES.find((f) => f.id === id)!;
+  const key = `ai:${Date.now()}`;
+  let changes: string[] = [];
+  const nameOf = (t: string) => focusName(history.get(), t, soundName);
+  history.apply('AI: quick fix', (d) => { changes = runQuickFix(d, id, target, soundName, nameOf); }, { mergeKey: key, mergeAlways: true });
+  const items = [...state.items, { role: 'user' as const, text: said ?? fix.label }];
+  const changed = changes.length > 0 && history.lastMergeKey === key;
+  if (changed) {
+    relabel(key, changes);
+    items.push({ role: 'assistant', text: `${fix.label}: done instantly, without the AI.`, changes });
+  } else {
+    items.push({ role: 'assistant', text: `${fix.label} is already as far as the quick fix goes here. Ask the AI for something more specific.` });
+  }
+  set({ items, pending: changed ? { key, count: changes.length } : null });
+  return changed;
+}
+
 /** Ask the assistant something. `focus` is a target id, or null for the whole song. */
-export async function askAi(text: string, focus: string | null, model: AiModel): Promise<void> {
+export async function askAi(text: string, focus: string | null, model: AiModel, opts: { fast?: boolean } = {}): Promise<void> {
   const q = text.trim();
+  if (!q || state.busy) return;
+  const p0 = history.get();
+  const target = focus === null ? null : activeKey(p0, focus);
+  // Plain requests like "make it brighter" don't need to wait for the AI.
+  const quick = matchQuickFix(q, target ? focusName(p0, target, soundName).split(/[^A-Za-z']+/) : []);
+  if (quick && (target !== null || (['space', 'dry', 'louder', 'quieter'] as string[]).includes(quick))) { quickFix(quick, focus, q); return; }
   const sendReq = send();
-  if (!q || state.busy || !sendReq) return;
+  if (!sendReq) return;
   stopped = false;
   if (conversationProvider !== providerOf(model)) conversation = [];
   conversationProvider = providerOf(model);
-  const p0 = history.get();
-  const target = focus === null ? null : activeKey(p0, focus);
   const focusLine = target ? `Focus: ${focusName(p0, target, soundName)} (target "${target}")` : 'Focus: Whole song';
-  conversation.push({
-    role: 'user',
-    content: [{ type: 'text', text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${focusLine}\n\n${q}` }],
-  });
+  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${focusLine}\n\n${q}` };
+  // A reply that finished early (see below) leaves its tool results waiting: the new question joins them.
+  const last = conversation.at(-1);
+  if (last?.role === 'user' && Array.isArray(last.content)) last.content = [...last.content, ask];
+  else conversation.push({ role: 'user', content: [ask] });
   const key = `ai:${Date.now()}`;
   const changes: string[] = [];
   let answer = '';
   let error: string | null = null;
-  set({ busy: true, items: [...state.items, { role: 'user', text: q }], live: [], pending: null });
+  set({ busy: true, items: [...state.items, { role: 'user', text: q }], live: [], pending: null, startedAt: Date.now(), step: 0 });
 
   const tools = aiTools();
   const nameOf = (t: string) => focusName(history.get(), t, soundName);
   try {
     for (let step = 0; ; step++) {
       if (step >= MAX_STEPS) throw new Error('The assistant took too many steps and was stopped. Its changes so far are kept.');
-      const res = await sendReq({ model, system: SYSTEM, messages: conversation, tools });
+      set({ step: step + 1 });
+      const res = await sendReq({ model, system: SYSTEM, messages: conversation, tools, fast: opts.fast !== false });
       if (stopped) throw new Error('Stopped.');
       if (!res.ok) throw new Error(res.error);
       const reply = res.message;
@@ -154,14 +192,19 @@ export async function askAi(text: string, focus: string | null, model: AiModel):
       const calls = reply.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
       if (reply.stop_reason !== 'tool_use' || !calls.length) break;
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      let failed = false;
       for (const call of calls) {
         let out: ToolOutcome = { text: '', isError: false };
         history.apply('AI: changes', (d) => { out = runTool(d, call.name, call.input, soundName, nameOf); }, { mergeKey: key, mergeAlways: true });
         if (out.change && !changes.includes(out.change)) changes.push(out.change);
+        if (out.isError) failed = true;
         results.push({ type: 'tool_result', tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
       }
       conversation.push({ role: 'user', content: results });
       set({ live: [...changes] });
+      // The model already explained its changes and they all worked: skip the extra round trip
+      // that would only confirm them. The results go along with the next question.
+      if (said && !failed) break;
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -173,7 +216,7 @@ export async function askAi(text: string, focus: string | null, model: AiModel):
   if (error) items.push({ role: 'error', text: error });
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
-  set({ busy: false, live: null, items, pending: changed ? { key, count: changes.length } : null });
+  set({ busy: false, live: null, startedAt: null, step: 0, items, pending: changed ? { key, count: changes.length } : null });
 }
 
 function hasOpenToolCall(): boolean {
