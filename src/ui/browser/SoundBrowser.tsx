@@ -9,7 +9,17 @@ import { beginDrag, type DragPayload } from '../components/drag';
 import { Glyph, Icon, type IconName } from '../components/icons';
 import { openMenu } from '../components/ContextMenu';
 import { AUDIO_ACCEPT, useLibrary, type UserSample } from '../library';
-import { engine, kit, useSession } from '../state';
+import { activeKey, engine, history, kit, useSession } from '../state';
+import { FX_PRESETS, type FxPreset } from '../../packs/effects';
+import { EFFECT_SPECS } from '../../project/effects';
+import { addFxPreset, ownerChannelId } from '../shaping';
+import { openShaper } from '../shaper/SoundShaper';
+
+/** Put an effects pack chain on the selected channel and show it in the Sound shaper. */
+function addFxToSelected(p: FxPreset): void {
+  addFxPreset(ownerChannelId(activeKey(history.get())), p);
+  openShaper('effects');
+}
 
 /**
  * The browser: every pack grouped into collapsible sections, with search.
@@ -95,8 +105,8 @@ function buildTree(library: UserSample[]): Group[] {
           key: `inst/${i.id}`, label: i.name, search: `${i.name} ${cat} instrument sampled`,
           title: `Click to hear ${i.name}. Double-click, Add, or drag it onto the channel rack to add it as a channel.`,
           onClick: () => engine?.previewInstrument(i.instrumentId, i.params),
-          onDoubleClick: () => addInstrument(i.instrumentId, i.name, i.params, i.reverb),
-          action: { label: 'Add', run: () => addInstrument(i.instrumentId, i.name, i.params, i.reverb) },
+          onDoubleClick: () => addInstrument(i),
+          action: { label: 'Add', run: () => addInstrument(i) },
           drag: { kind: 'instrument', preset: i },
         })),
       })),
@@ -128,6 +138,19 @@ function buildTree(library: UserSample[]): Group[] {
       ],
     },
     {
+      key: 'effects', label: 'Effects pack', icon: 'fx',
+      children: [...new Set(FX_PRESETS.map((p) => p.category))].map((cat) => ({
+        key: `effects/${cat}`, label: cat, icon: 'fx' as IconName,
+        items: FX_PRESETS.filter((p) => p.category === cat).map((p) => ({
+          key: `fx/${p.id}`, label: p.name, search: `${p.name} ${cat} effect fx ${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' ')}`,
+          title: `${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' + ')}. Click to put it on the selected channel, or drag it onto a channel in the channel rack or mixer.`,
+          onClick: () => addFxToSelected(p),
+          action: { label: 'Add', run: () => addFxToSelected(p) },
+          drag: { kind: 'fx-preset', preset: p } as DragPayload,
+        })),
+      })),
+    },
+    {
       key: 'beats', label: 'Beat sets', icon: 'grid',
       items: [...STARTER_BEATS.beats, ...MORE_BEATS.beats].map((b) => ({
         key: `beat/${b.id}`, label: b.name, meta: `${b.tempo} BPM`, search: `${b.name} ${b.genre} beat pattern drums`,
@@ -156,7 +179,7 @@ function buildTree(library: UserSample[]): Group[] {
   ];
 }
 
-const DRAG_ICON: Record<DragPayload['kind'], IconName> = { sound: 'kick', 'synth-preset': 'wave', instrument: 'piano', beat: 'grid', set: 'sparkle' };
+const DRAG_ICON: Record<DragPayload['kind'], IconName> = { sound: 'kick', 'synth-preset': 'wave', instrument: 'piano', beat: 'grid', set: 'sparkle', 'fx-preset': 'fx' };
 
 function filterTree(groups: Group[], q: string): Group[] {
   if (!q) return groups;

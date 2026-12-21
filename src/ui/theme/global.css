@@ -266,6 +266,8 @@ button, input, select { font: inherit; color: inherit; }
 .roll-keys { position: sticky; left: 0; z-index: 2; cursor: pointer; box-shadow: 1px 0 0 var(--line-2); }
 .roll-grid { position: relative; }
 .roll-grid canvas { display: block; cursor: crosshair; }
+.roll-box { position: absolute; border: 1px solid var(--accent-2); background: rgba(139, 92, 246, 0.14); pointer-events: none; }
+.tool-seg button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .roll-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--text); opacity: 0.7; pointer-events: none; display: none; }
 .rack-row.synth-row .roll-preview { height: 24px; border-radius: 3px; background: var(--bg-3); position: relative; overflow: hidden; cursor: pointer; }
 .rack-row.synth-row .roll-preview:hover { outline: 1px solid var(--text-3); }
@@ -484,3 +486,77 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 @media (max-width: 1180px) {
   .toolbar .master-meter, .roll-btn-name { display: none; }
 }
+
+/* ---------- Phase 4.6: Sound shaper, effects, piano roll tools ---------- */
+.btn.icon-only { padding: 0 9px; }
+.strip.drop { border-color: var(--accent); background: var(--accent-dim); }
+.fx-btn { min-width: 44px; }
+
+.shaper { display: flex; flex-direction: column; height: 100%; gap: 8px; min-height: 0; }
+.shaper-tabs { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.shaper-tabs button {
+  height: 26px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-3); cursor: pointer; font-size: 12px;
+}
+.shaper-tabs button:hover { color: var(--text); }
+.shaper-tabs button.on { color: var(--text); background: var(--bg-3); border-color: var(--line-2); }
+.tab-count { margin-left: 6px; padding: 0 5px; border-radius: 8px; background: var(--accent-dim); color: var(--accent-2); font-size: 10px; }
+.shaper-note { margin-left: auto; color: var(--text-3); font-size: 11px; text-align: right; }
+.shaper-empty { display: grid; place-items: center; flex: 1; color: var(--text-3); }
+.shaper-graph {
+  position: relative; flex: 1; min-height: 140px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--bg-0); overflow: hidden; touch-action: none; user-select: none;
+}
+.shaper-graph svg, .shaper-graph canvas { position: absolute; inset: 0; }
+.g-grid { stroke: rgba(244,244,247,0.06); stroke-width: 1; }
+.g-zero { stroke: rgba(244,244,247,0.18); stroke-width: 1; }
+.g-label { fill: var(--text-3); font-size: 10px; }
+.g-fill { fill: rgba(139,92,246,0.16); }
+.g-fill.off { fill: rgba(244,244,247,0.04); }
+.g-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.g-line.off { stroke: rgba(244,244,247,0.25); stroke-dasharray: 4 4; }
+.g-release { stroke: rgba(244,244,247,0.25); stroke-dasharray: 3 4; }
+.g-wave { stroke: rgba(244,244,247,0.14); }
+.g-wave-on { stroke: rgba(183,156,255,0.75); }
+.g-hit { fill: transparent; cursor: grab; }
+.g-hit:active { cursor: grabbing; }
+.g-point { fill: var(--bg-0); stroke: var(--accent-2); stroke-width: 2; transition: r 80ms; }
+.g-point.on { fill: var(--accent); stroke: var(--text); }
+.g-point-label { fill: var(--text-2); font-size: 10px; pointer-events: none; }
+.shaper-readout { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; flex-shrink: 0; font-size: 12px; color: var(--text-3); }
+.shaper-readout b { color: var(--text); font-weight: 500; }
+.shaper-readout .hint-right { margin-left: auto; font-size: 11px; }
+.shaper-readout .check, .shaper-readout .tune { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.shaper-readout .tune input { width: 120px; accent-color: var(--accent); }
+
+.fx-rack { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.fx-chain { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.fx-empty { padding: 18px; color: var(--text-3); text-align: center; border: 1px dashed var(--line-2); border-radius: var(--radius); }
+.fx-slot { border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--bg-2); padding: 6px 8px; }
+.fx-slot.off { opacity: 0.55; }
+.fx-slot-head { display: flex; align-items: center; gap: 8px; }
+.fx-name { font-weight: 600; font-size: 12px; }
+.fx-tools { margin-left: auto; display: inline-flex; gap: 2px; }
+.fx-tools .icon-btn { font-size: 9px; }
+.fx-power {
+  width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--bg-4); cursor: pointer; padding: 0;
+}
+.fx-power.on { background: var(--accent); border-color: var(--accent-2); box-shadow: 0 0 6px rgba(139,92,246,0.6); }
+.fx-params { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; padding-top: 4px; }
+.fx-choice { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--text-3); }
+.fx-choice select { height: 24px; background: var(--bg-0); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius-sm); }
+.fx-add { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.fx-add-row { display: flex; align-items: center; gap: 8px; }
+.fx-add-row select { height: 26px; background: var(--bg-3); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius-sm); }
+.fx-count { margin-left: auto; color: var(--text-3); font-size: 11px; }
+.fx-pack { display: flex; flex-direction: column; gap: 4px; max-height: 110px; overflow: auto; }
+.fx-pack-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fx-pack-cat { width: 70px; color: var(--text-3); font-size: 11px; }
+.chip {
+  height: 22px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 11px; background: var(--bg-3);
+  color: var(--text-2); font-size: 11px; cursor: pointer;
+}
+.chip:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.chip:disabled { opacity: 0.4; cursor: default; }
+.roll .rack-head { flex-wrap: wrap; row-gap: 6px; }
+.roll .rack-head > :not(.hint-right) { flex-shrink: 0; }

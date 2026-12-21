@@ -6,7 +6,7 @@ import { parseProject, serializeProject } from '../../src/project/serialize';
 import { quantizeNotes, quantizeRecorded, MIN_NOTE_TICKS } from '../../src/project/recording';
 import { inScale, snapPitchToScale } from '../../src/project/scales';
 import { MidiManager } from '../../src/midi/manager';
-import { createDefaultProject, createPattern, PPQ } from './helpers';
+import { createDefaultProject, createPattern, PPQ, PROJECT_VERSION } from './helpers';
 
 const synthEvents = (src: PatternSource, from: number, to: number) => {
   const out: SchedEvent[] = [];
@@ -96,7 +96,7 @@ describe('project files with notes', () => {
     delete p.key;
     for (const pat of p.patterns) delete pat.notes;
     const { project, warnings } = parseProject(JSON.stringify(p));
-    expect(project.version).toBe(5);
+    expect(project.version).toBe(PROJECT_VERSION);
     expect(project.patterns[0].notes).toEqual({});
     expect(project.key).toEqual({ root: 0, scale: 'minor', snapToScale: false });
     expect(warnings).toEqual([]);

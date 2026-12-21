@@ -7,6 +7,7 @@ import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
 import { PianoRollWindow } from '../pianoroll/PianoRollWindow';
+import { SoundShaper } from '../shaper/SoundShaper';
 import { Mixer } from '../mixer/Mixer';
 import { ExportDialog } from '../export/ExportDialog';
 import { copyClip, deleteClip, duplicateClip, pasteClip, setRecording } from '../actions';
@@ -36,8 +37,11 @@ export function App() {
       const el = e.target as HTMLElement;
       if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
       const mod = e.ctrlKey || e.metaKey;
+      // The piano roll has its own copy, paste and delete for notes.
+      if (el.closest('.roll-scroll') && mod && ['c', 'v', 'd', 'x', 'a'].includes(e.key.toLowerCase())) return;
       const k = e.key.toLowerCase();
       if (e.key === 'F7') { e.preventDefault(); if (session.pianoOpen) setSession({ pianoOpen: false }); else openPianoRoll(); return; }
+      if (e.key === 'F8') { e.preventDefault(); setSession({ shaperOpen: !session.shaperOpen }); return; }
       if (e.key === 'F6') { e.preventDefault(); setSession({ dock: 'rack' }); return; }
       if (e.key === 'F9') { e.preventDefault(); setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); return; }
       if (e.key === 'F1') { e.preventDefault(); setSession({ help: 'shortcuts' }); return; }
@@ -59,7 +63,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session.metronome, session.recording, session.selectedClip, session.pianoOpen]);
+  }, [session.metronome, session.recording, session.selectedClip, session.pianoOpen, session.shaperOpen]);
 
   return (
     <div className="app" style={{ ['--dock-h' as string]: `${dockH}px` }}>
@@ -86,6 +90,7 @@ export function App() {
       <StatusBar />
 
       {session.pianoOpen && <PianoRollWindow />}
+      {session.shaperOpen && <SoundShaper />}
       <HelpDialog />
       <DragGhost />
       <ContextMenuHost />

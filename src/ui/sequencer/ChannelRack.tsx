@@ -11,6 +11,8 @@ import { useFrame } from '../components/useFrame';
 import { engine, kit, setSession, useActiveKey, useProject, useSession } from '../state';
 import { useLibrary } from '../library';
 import type { Pattern } from '../../project/model';
+import { addFxPreset } from '../shaping';
+import { openShaper } from '../shaper/SoundShaper';
 
 /**
  * The channel rack: one row per drum sound, one cell per 16th step.
@@ -34,7 +36,7 @@ export function ChannelRack() {
     (p) => p.kind !== 'sound',
     (p) => {
       if (p.kind === 'synth-preset') loadSynthPreset(p.preset, true);
-      else if (p.kind === 'instrument') addInstrument(p.preset.instrumentId, p.preset.name, p.preset.params, p.preset.reverb);
+      else if (p.kind === 'instrument') addInstrument(p.preset);
       else if (p.kind === 'beat') addBeatSet(p.beat);
       else if (p.kind === 'set') addStarterSet(p.set);
     },
@@ -194,8 +196,11 @@ function channelIcon(ch: InstrumentChannel): IconName {
 function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; pattern: Pattern; selected: boolean }) {
   const [renaming, setRenaming] = useState(false);
   const drop = useDropTarget(
-    (p) => p.kind === 'synth-preset' && ch.kind === 'synth',
-    (p) => { if (p.kind === 'synth-preset') { selectChannel(ch.id); loadSynthPreset(p.preset); } },
+    (p) => (p.kind === 'synth-preset' && ch.kind === 'synth') || p.kind === 'fx-preset',
+    (p) => {
+      if (p.kind === 'synth-preset') { selectChannel(ch.id); loadSynthPreset(p.preset); }
+      if (p.kind === 'fx-preset') { selectChannel(ch.id); addFxPreset(ch.id, p.preset); openShaper('effects'); }
+    },
   );
   const len = patternTicks(pattern);
   const notes = notesOf(pattern, ch.id);
@@ -205,6 +210,7 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
       { label: 'Piano roll', action: () => openPianoRoll(ch.id) },
+      { label: 'Sound shaper (envelope, EQ, effects)', action: () => { selectChannel(ch.id); openShaper(); } },
       { label: 'Sound settings', action: () => { selectChannel(ch.id); setSession({ dock: 'instruments' }); } },
       { label: 'Rename', action: () => setRenaming(true) },
       { label: 'Duplicate', action: () => duplicateChannel(ch.id) },
@@ -267,6 +273,6 @@ export function addChannelMenu(e: React.MouseEvent): void {
 export function addChannelMenuAt(x: number, y: number): void {
   openMenu(x, y, [
     { label: 'Synth (empty)', action: () => addChannel({ kind: 'synth' }) },
-    ...INSTRUMENTS.map((i) => ({ label: i.name, action: () => addInstrument(i.instrumentId, i.name, i.params, i.reverb) })),
+    ...INSTRUMENTS.map((i) => ({ label: i.name, action: () => addInstrument(i) })),
   ], 'Add a channel');
 }

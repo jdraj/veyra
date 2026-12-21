@@ -1,11 +1,14 @@
 import { useRef } from 'react';
-import { DELAY_DIVISIONS, type Channel, type DelayDivision } from '../../project/model';
+import { DELAY_DIVISIONS, padNoteKey, padOfKey, type Channel, type DelayDivision } from '../../project/model';
+import { EFFECT_SPECS } from '../../project/effects';
+import { useDropTarget } from '../components/drag';
+import { addFxPreset } from '../shaping';
 import { getTarget } from '../../project/targets';
 import { Fader } from '../components/Fader';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
 import { useFrame } from '../components/useFrame';
-import { engine, update, useProject } from '../state';
+import { engine, session, setSession, update, useProject } from '../state';
 
 /**
  * The mixer: one strip per channel (EQ, compressor, sends, pan, fader, meter),
@@ -74,8 +77,13 @@ function Strip({ ch }: { ch: Channel }) {
     const c = p.channels.find((x) => x.id === id);
     if (c) fn(c);
   });
+  const drop = useDropTarget((p) => p.kind === 'fx-preset', (p) => { if (p.kind === 'fx-preset') { addFxPreset(id, p.preset); showFx(); } });
+  const showFx = () => {
+    const key = id === 'drums' ? (padOfKey(session.selectedChannel) !== null ? session.selectedChannel : padNoteKey(0)) : id;
+    setSession({ selectedChannel: key, shaperOpen: true, shaperTab: 'effects' });
+  };
   return (
-    <section className="strip" aria-label={`${ch.name} channel`}>
+    <section className={`strip${drop.over ? ' drop' : ''}`} aria-label={`${ch.name} channel`} {...drop.props}>
       <div className="strip-name">{ch.name}</div>
       <div className="strip-body">
         <div className="strip-knobs">
@@ -99,6 +107,14 @@ function Strip({ ch }: { ch: Channel }) {
           <div className="strip-group grid2">
             <Knob target={`channel:${id}.compThreshold`} label="Thresh" size={26} />
             <Knob target={`channel:${id}.compRatio`} label="Ratio" size={26} />
+          </div>
+          <div className="strip-label">
+            <button
+              className={`btn small fx-btn${ch.effects.length ? ' on' : ''}`}
+              onClick={showFx}
+              title={ch.effects.length ? `Effects: ${ch.effects.map((e) => EFFECT_SPECS[e.type].name).join(', ')}` : 'Add effects (echo, reverb, distortion...)'}
+              data-testid={`fx-btn-${id}`}
+            >FX{ch.effects.length ? ` ${ch.effects.length}` : ''}</button>
           </div>
           <div className="strip-label">Sends</div>
           <div className="strip-group grid2">

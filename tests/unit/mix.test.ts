@@ -4,7 +4,7 @@ import type { SchedEvent } from '../../src/engine/scheduler/scheduler';
 import { limitSample, limiterCurve } from '../../src/engine/mixer/effects';
 import { encodeWav, peakDb } from '../../src/engine/render/wav';
 import { exportRange, rangeSeconds, tailSeconds } from '../../src/project/exportRange';
-import { delayTicks } from '../../src/project/model';
+import { defaultEq, delayTicks } from '../../src/project/model';
 import { parseProject, serializeProject } from '../../src/project/serialize';
 import { getTarget } from '../../src/project/targets';
 import { History } from '../../src/project/history';
@@ -132,7 +132,7 @@ describe('mixer settings', () => {
   });
   it('round-trips mixer settings and clip lengths, and upgrades version 3 files', () => {
     const p = createDefaultProject();
-    p.channels[0].eq = { low: 3, mid: -2, midFreq: 800, high: 1.5 };
+    p.channels[0].eq = { low: 3, lowFreq: 90, mid: -2, midFreq: 800, midQ: 2, high: 1.5, highFreq: 10000 };
     p.channels[0].comp = { on: true, threshold: -24, ratio: 6 };
     p.channels[1].sends = { reverb: 0.4, delay: 0.2 };
     p.fx = { reverb: { decay: 2.5 }, delay: { division: '1/8t', feedback: 0.5, tone: 3000 } };
@@ -148,7 +148,7 @@ describe('mixer settings', () => {
     const { project, warnings } = parseProject(JSON.stringify(old));
     expect(warnings).toEqual([]);
     expect(project.master.limiter).toBe(true);
-    expect(project.channels[0].eq).toEqual({ low: 0, mid: 0, midFreq: 1000, high: 0 });
+    expect(project.channels[0].eq).toEqual(defaultEq());
     expect(project.fx.delay.division).toBe('1/8d');
   });
 });

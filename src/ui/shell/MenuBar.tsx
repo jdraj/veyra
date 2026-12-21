@@ -66,6 +66,7 @@ export function MenuBar() {
     {
       id: 'view', label: 'View', items: () => [
         { label: 'Piano roll', keys: 'F7', run: () => (s.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll()), checked: s.pianoOpen },
+        { label: 'Sound shaper (envelope, EQ, effects)', keys: 'F8', run: () => setSession({ shaperOpen: !s.shaperOpen }), checked: s.shaperOpen },
         'sep',
         { label: 'Channel rack', keys: 'F6', run: dock('rack'), checked: s.dock === 'rack' },
         { label: 'Instruments', run: dock('instruments'), checked: s.dock === 'instruments' },
@@ -133,6 +134,7 @@ const SHORTCUTS: [string, string][] = [
   ['L', 'Loop on/off'],
   ['M', 'Metronome on/off'],
   ['F7', 'Piano roll'],
+  ['F8', 'Sound shaper: envelope, EQ and effects'],
   ['F6 / F9', 'Channel rack / Mixer'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['Ctrl+N / O / S', 'New / open / save'],
@@ -141,6 +143,9 @@ const SHORTCUTS: [string, string][] = [
   ['Delete', 'Delete the selected clip or notes'],
   ['Esc', 'Stop all sound, cancel MIDI learn'],
   ['Piano roll: Ctrl+A', 'Select every note'],
+  ['Piano roll: Ctrl-drag', 'Draw a box to select notes'],
+  ['Piano roll: Ctrl+C / V', 'Copy / paste notes (pasted notes stay selected to drag)'],
+  ['Piano roll: Ctrl+D', 'Duplicate the selected notes after themselves'],
   ['Piano roll: arrows', 'Move notes up/down (Shift: an octave)'],
   ['Piano roll: Alt+scroll', 'Note velocity'],
 ];

@@ -9,6 +9,8 @@ import { Meter } from '../components/Meter';
 import { engine, hitPad, kit, noteOffLive, noteOnLive, update, useActiveKey, useEngineEvent, useProject } from '../state';
 import { openPadMenu, usePadDrop } from '../actions';
 import { useLibrary } from '../library';
+import { openShaper } from '../shaper/SoundShaper';
+import { Glyph } from '../components/icons';
 
 export function InstrumentsPanel() {
   const project = useProject();
@@ -63,6 +65,9 @@ function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentCha
           >
             {TONAL_INSTRUMENTS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
+          <button className="btn small" onClick={() => openShaper()} title="Sound shaper (F8): drag the envelope and EQ, add effects">
+            <Glyph name="shaper" size={12} /> Shape
+          </button>
         </div>
       </div>
       <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
@@ -202,6 +207,9 @@ function SynthCard({ ch, others }: { ch: SynthChannel; others: InstrumentChannel
               >{w.label}</button>
             ))}
           </div>
+          <button className="btn small" onClick={() => openShaper()} title="Sound shaper (F8): drag the envelope and EQ, add effects">
+            <Glyph name="shaper" size={12} /> Shape
+          </button>
         </div>
       </div>
       <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>

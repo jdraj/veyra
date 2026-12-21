@@ -713,6 +713,182 @@ await check('the Essentials kit is loaded and its sounds can go on a pad', async
   assert.equal(await page.evaluate(() => window.__veyra.history.get().channels[0].pads[0].soundId), 'ess-kick-punch');
 });
 
+await check('effects: an echo repeats a hit in time, and every effect renders clean sound', async () => {
+  const r = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const base = () => {
+      const p = v.createDefaultProject();
+      p.loop.enabled = false;
+      p.channels[0].sends.reverb = 0;
+      p.patterns[0].rows[3][0] = 127; // one closed hat at the start
+      return p;
+    };
+    const rms = (d, a, b) => { let s = 0; for (let i = Math.round(a * 48000); i < Math.round(b * 48000); i++) s += d[i] * d[i]; return Math.sqrt(s / ((b - a) * 48000)); };
+    const p = base();
+    p.channels[0].effects = [v.createEffect('delay', { time: 4, feedback: 0.4, mix: 0.5, tone: 12000 })]; // 1/4 at 120 BPM = 0.5 s
+    const d = (await v.renderOffline(p, { seconds: 1.2, sampleRate: 48000, kit: v.kit })).getChannelData(0);
+    const echo = { gap: rms(d, 0.3, 0.48), first: rms(d, 0.5, 0.56), second: rms(d, 1.0, 1.06) };
+    const types = ['delay', 'reverb', 'chorus', 'distortion', 'filter', 'phaser', 'tremolo', 'lofi'];
+    const each = {};
+    for (const t of types) {
+      const q = base();
+      q.patterns[0].rows[0][0] = 127;
+      q.channels[0].effects = [v.createEffect(t)];
+      const b = await v.renderOffline(q, { seconds: 1, sampleRate: 48000, kit: v.kit });
+      let peak = 0, finite = true;
+      for (let c = 0; c < 2; c++) for (const x of b.getChannelData(c)) { if (!Number.isFinite(x)) finite = false; peak = Math.max(peak, Math.abs(x)); }
+      each[t] = { peak, finite };
+    }
+    return { echo, each };
+  });
+  assert.ok(r.echo.first > r.echo.gap * 8, `echo ${r.echo.first} vs gap ${r.echo.gap}`);
+  assert.ok(r.echo.second > r.echo.gap * 3, `second echo ${r.echo.second} vs gap ${r.echo.gap}`);
+  for (const [t, x] of Object.entries(r.each)) {
+    assert.ok(x.finite, `${t} is finite`);
+    assert.ok(x.peak > 0.02 && x.peak < 4, `${t} peak ${x.peak}`);
+  }
+});
+
+await check('drum sound shaping: the decay cuts a sound short, tuning and its own EQ change it', async () => {
+  const r = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const render = async (shape) => {
+      const p = v.createDefaultProject();
+      p.loop.enabled = false;
+      p.channels[0].sends.reverb = 0;
+      p.patterns[0].rows[4][0] = 127; // the 808
+      Object.assign(p.channels[0].pads[4], shape);
+      const d = (await v.renderOffline(p, { seconds: 2, sampleRate: 48000, kit: v.kit })).getChannelData(0);
+      let last = 0, low = 0;
+      for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.001) last = i;
+      let y = 0;
+      for (let i = 0; i < 9600; i++) { y += 0.01 * (d[i] - y); low += y * y; } // energy below ~80 Hz
+      return { last: last / 48000, low };
+    };
+    const flat = { low: 0, lowFreq: 120, mid: 0, midFreq: 1000, midQ: 0.9, high: 0, highFreq: 8000 };
+    return {
+      natural: await render({}),
+      short: await render({ env: { attack: 0, hold: 0.05, decay: 0.1 } }),
+      up: await render({ pitch: 12 }),
+      bass: await render({ eq: { ...flat, low: 9, lowFreq: 100 } }),
+    };
+  });
+  assert.ok(r.short.last < 0.17, `shaped 808 ends at ${r.short.last}s`);
+  assert.ok(r.natural.last > 0.4, `natural 808 ends at ${r.natural.last}s`);
+  assert.ok(r.up.last < r.natural.last * 0.65, `an octave up lasts ${r.up.last}s vs ${r.natural.last}s`);
+  assert.ok(r.bass.low > r.natural.low * 2, `low boost: ${r.bass.low} vs ${r.natural.low}`);
+});
+
+await check('piano roll: box-select, copy and paste; pasted notes stay selected and drag together', async () => {
+  await page.evaluate(() => {
+    const v = window.__veyra;
+    v.setSession({ selectedChannel: 'synth', pianoOpen: false });
+  });
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('F7');
+  await page.getByTestId('piano-window').waitFor();
+  await page.waitForTimeout(250);
+  const grid = page.getByTestId('piano-grid');
+  const box = await grid.boundingBox();
+  const scroll = await page.getByTestId('piano-roll').boundingBox();
+  const row = Math.ceil((scroll.y + 60 - box.y) / 13);
+  const pitch = 107 - row;
+  const rowY = (p) => box.y + (107 - p) * 13;
+  await page.evaluate((pitch) => {
+    window.__veyra.history.apply('test notes', (p) => {
+      const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+      pat.notes.synth = [
+        { id: 'n1', pitch, start: 0, length: 240, velocity: 100 },
+        { id: 'n2', pitch: pitch - 2, start: 480, length: 240, velocity: 100 },
+      ];
+    });
+  }, pitch);
+  // Ctrl-drag a box around both notes.
+  await page.keyboard.down('Control');
+  await page.mouse.move(box.x + 1, rowY(pitch + 1) + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 26 * 4, rowY(pitch - 3) + 4, { steps: 5 });
+  await page.screenshot({ path: 'test-results/piano-box-select.png' });
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  const notes = () => page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth.map((n) => [n.id, n.start, n.pitch]); });
+  let ns = await notes();
+  assert.equal(ns.length, 4, JSON.stringify(ns));
+  const pasted = ns.filter(([id]) => id !== 'n1' && id !== 'n2');
+  assert.deepEqual(pasted.map((n) => n[1]).sort((a, b) => a - b), [720, 1200]);
+  // Drag one pasted note two steps right: the whole pasted group moves, the originals stay.
+  const px = box.x + (720 / 240) * 26 + 8;
+  await page.mouse.move(px, rowY(pitch) + 6);
+  await page.mouse.down();
+  await page.mouse.move(px + 52, rowY(pitch) + 6, { steps: 4 });
+  await page.mouse.up();
+  ns = await notes();
+  const starts = Object.fromEntries(ns.map(([id, s]) => [id, s]));
+  assert.equal(starts.n1, 0);
+  assert.equal(starts.n2, 480);
+  assert.deepEqual(pasted.map(([id]) => starts[id]).sort((a, b) => a - b), [1200, 1680]);
+  await page.screenshot({ path: 'test-results/piano-paste.png' });
+  await page.getByLabel('Close piano roll').click();
+});
+
+await check('sound shaper: drag the envelope and EQ, add effects from the pack, shape a drum sound', async () => {
+  await page.evaluate(() => window.__veyra.setSession({ selectedChannel: 'synth' }));
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('F8');
+  await page.getByTestId('shaper-window').waitFor();
+  await page.waitForTimeout(250);
+  const synth = () => page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.id === 'synth'));
+  // Envelope: drag the attack point to the right.
+  await page.getByRole('tab', { name: 'Envelope' }).click();
+  const before = (await synth()).synth.attack;
+  const a = await page.locator('[data-handle="attack"]').boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 60, a.y + a.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const after = (await synth()).synth.attack;
+  assert.ok(after > before + 0.05, `attack ${before} -> ${after}`);
+  await page.screenshot({ path: 'test-results/shaper-envelope.png' });
+  // EQ: drag the low point up for more bass.
+  await page.getByRole('tab', { name: 'EQ' }).click();
+  const lo = await page.locator('[data-band="low"]').boundingBox();
+  await page.mouse.move(lo.x + lo.width / 2, lo.y + lo.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lo.x + lo.width / 2, lo.y + lo.height / 2 - 50, { steps: 5 });
+  await page.mouse.up();
+  assert.ok((await synth()).eq.low > 3, `low ${(await synth()).eq.low}`);
+  await page.screenshot({ path: 'test-results/shaper-eq.png' });
+  // Effects: add a chain from the pack, then bypass one effect.
+  await page.getByRole('tab', { name: 'Effects' }).click();
+  await page.getByRole('button', { name: 'Lead Echo + Hall' }).click();
+  let fx = (await synth()).effects;
+  assert.deepEqual(fx.map((e) => e.type), ['delay', 'reverb']);
+  await page.getByLabel('Add effect').selectOption('distortion');
+  await page.getByLabel('Reverb on').click();
+  fx = (await synth()).effects;
+  assert.deepEqual(fx.map((e) => [e.type, e.on]), [['delay', true], ['reverb', false], ['distortion', true]]);
+  await page.screenshot({ path: 'test-results/shaper-effects.png' });
+  await page.evaluate(() => window.__veyra.setSession({ dock: 'mixer' }));
+  assert.equal(await page.getByTestId('fx-btn-synth').textContent(), 'FX 3');
+  await page.screenshot({ path: 'test-results/mixer-fx.png' });
+  await page.evaluate(() => window.__veyra.setSession({ dock: 'rack' }));
+  // A drum sound: switch on its envelope and pull the decay in.
+  await page.getByTestId('shaper-window').getByLabel('Channel').selectOption('drums:4');
+  await page.getByRole('tab', { name: 'Envelope' }).click();
+  await page.getByLabel('Shape this sound').check();
+  const d = await page.locator('[data-handle="pdecay"]').boundingBox();
+  await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(d.x + d.width / 2 - 40, d.y + d.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const pad = await page.evaluate(() => window.__veyra.history.get().channels[0].pads[4]);
+  assert.ok(pad.env && pad.env.decay < 0.4, JSON.stringify(pad.env));
+  await page.screenshot({ path: 'test-results/shaper-drum.png' });
+  await page.getByLabel('Close sound shaper').click();
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

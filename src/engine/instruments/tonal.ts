@@ -202,6 +202,40 @@ function guitarDrive(note: number, sr: number): Float32Array {
   return finish(d, sr, 0.6);
 }
 
+/**
+ * A singing lead: a bright string pushed hard into a soft clipper so it
+ * sustains, a mid-forward cabinet, and a little vibrato that comes in after
+ * the note has started, the way a player bends into a held note.
+ */
+function guitarLead(note: number, sr: number): Float32Array {
+  const len = lengthFor(GUITAR_LEAD, note, sr);
+  const s = pluckedString(note, sr, len, { brightness: 0.9, sustain: 9, pickPos: 0.1, seed: note * 23 + 11 });
+  highpass(s, 200, sr);
+  let m = 0;
+  for (let i = 0; i < len; i++) m = Math.max(m, Math.abs(s[i]));
+  const k = 1 / (m || 1);
+  // Gain rises as the string dies away, which a real amp at high gain does too: long, even sustain.
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    s[i] = Math.tanh(s[i] * k * 16 * (1 + 2.5 * (1 - Math.exp(-t / 0.8))));
+  }
+  // Delayed vibrato: a moving read position (about +-15 cents at 5.5 Hz).
+  const d = new Float32Array(len);
+  const depth = 0.00025 * sr, base = depth + 2;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const ramp = t < 0.35 ? 0 : Math.min(1, (t - 0.35) / 0.5);
+    const pos = i - base - depth * ramp * Math.sin(TWO_PI * 5.5 * t);
+    const j = Math.floor(pos), f = pos - j;
+    d[i] = j < 0 ? 0 : (s[j] * (1 - f) + (s[Math.min(len - 1, j + 1)] ?? 0) * f);
+  }
+  // Cabinet: mid-forward and smooth on top.
+  lowpass(d, 3400, sr);
+  lowpass(d, 4500, sr);
+  highpass(d, 140, sr);
+  return finish(d, sr, 0.6);
+}
+
 function bassGuitar(note: number, sr: number): Float32Array {
   const len = lengthFor(BASS, note, sr);
   const d = pluckedString(note, sr, len, { brightness: 0.45, sustain: 2.6, pickPos: 0.3, seed: note * 11 + 1 });
@@ -233,12 +267,13 @@ const PIANO: TonalInstrument = { id: 'piano', name: 'Grand Piano', seconds: 3.2,
 const EPIANO: TonalInstrument = { id: 'epiano', name: 'Electric Piano', seconds: 2.6, low: 28, high: 96, render: epiano };
 const GUITAR_CLEAN: TonalInstrument = { id: 'guitar-clean', name: 'Electric Guitar (Clean)', seconds: 2.8, low: 40, high: 88, render: guitarClean };
 const GUITAR_DRIVE: TonalInstrument = { id: 'guitar-drive', name: 'Electric Guitar (Drive)', seconds: 3, low: 40, high: 88, render: guitarDrive };
+const GUITAR_LEAD: TonalInstrument = { id: 'guitar-lead', name: 'Lead Guitar', seconds: 4, low: 40, high: 92, render: guitarLead };
 const BASS: TonalInstrument = { id: 'bass-guitar', name: 'Bass Guitar', seconds: 2.4, low: 24, high: 64, render: bassGuitar };
 
 const BASS_808: TonalInstrument = { id: '808', name: '808 Bass', seconds: 2.2, low: 24, high: 64, render: make808(1.4) };
 const BASS_808_DIST: TonalInstrument = { id: '808-dist', name: '808 Distorted', seconds: 2.2, low: 24, high: 64, render: make808(5) };
 
-export const TONAL_INSTRUMENTS: TonalInstrument[] = [PIANO, EPIANO, GUITAR_CLEAN, GUITAR_DRIVE, BASS, BASS_808, BASS_808_DIST];
+export const TONAL_INSTRUMENTS: TonalInstrument[] = [PIANO, EPIANO, GUITAR_CLEAN, GUITAR_DRIVE, GUITAR_LEAD, BASS, BASS_808, BASS_808_DIST];
 
 export function findTonal(id: string): TonalInstrument {
   return TONAL_INSTRUMENTS.find((i) => i.id === id) ?? PIANO;

@@ -55,6 +55,11 @@ export const INSTRUMENTS: InstrumentPreset[] = [
   { id: 'clean-guitar', name: 'Clean Guitar', category: 'Guitar', instrumentId: 'guitar-clean', params: { attack: 0.002, release: 0.4, tone: 14000 }, reverb: 0.2 },
   { id: 'driven-guitar', name: 'Driven Guitar', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.002, release: 0.3, tone: 12000 }, reverb: 0.15 },
   { id: 'dark-drive', name: 'Dark Drive', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.004, release: 0.4, tone: 2400 }, reverb: 0.2 },
+  { id: 'lead-guitar', name: 'Lead Guitar', category: 'Guitar', instrumentId: 'guitar-lead', params: { attack: 0.002, release: 0.5, tone: 12000 }, reverb: 0.25 },
+  { id: 'solo-lead', name: 'Solo Lead (Echo)', category: 'Guitar', instrumentId: 'guitar-lead', params: { attack: 0.004, release: 0.8, tone: 9000 }, reverb: 0.1, effects: [
+    { type: 'delay', params: { time: 3, feedback: 0.35, mix: 0.25, tone: 4000, pingpong: 1 } },
+    { type: 'reverb', params: { size: 3, lowcut: 300, mix: 0.25 } },
+  ] },
   { id: 'bass-guitar', name: 'Bass Guitar', category: 'Bass', instrumentId: 'bass-guitar', params: { attack: 0.002, release: 0.2, tone: 9000 }, reverb: 0 },
   { id: '808-bass', name: '808 Bass', category: '808', instrumentId: '808', params: { attack: 0.001, release: 0.12, tone: 20000 }, reverb: 0 },
   { id: '808-dist', name: '808 Distorted', category: '808', instrumentId: '808-dist', params: { attack: 0.001, release: 0.12, tone: 9000 }, reverb: 0 },
