@@ -14,17 +14,26 @@ import { aiTools, runTool, type ToolOutcome } from './tools';
  * turns are reused from Anthropic's cache instead of paid for again.
  */
 
-type Msg = Anthropic.Beta.BetaMessageParam;
-type Reply = Anthropic.Beta.BetaMessage;
+/** A chat turn. A Gemini reply also keeps its own form (`raw`) to send back unchanged. */
+type Msg = Anthropic.Beta.BetaMessageParam & { raw?: unknown };
+type Reply = Anthropic.Beta.BetaMessage & { raw?: unknown };
 
+/**
+ * Claude models are priced per million tokens (US dollars). Gemini has no
+ * prices here: Google's free tier covers light use, and paid use is billed
+ * by Google, so Veyra doesn't guess.
+ */
 export const AI_MODELS = [
-  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', blurb: 'Smartest (default)', input: 4, output: 20, cacheRead: 0.2 },
-  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
-  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
+  { id: 'claude-opus-5-5', provider: 'anthropic', name: 'Claude Opus 5.5', blurb: 'Smartest', input: 4, output: 20, cacheRead: 0.2 },
+  { id: 'claude-sonnet-5-5', provider: 'anthropic', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
+  { id: 'claude-haiku-5-5', provider: 'anthropic', name: 'Claude Haiku 5.5', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
+  { id: 'gemini-flash-latest', provider: 'gemini', name: 'Gemini Flash', blurb: 'Fast, has a free tier', input: 0, output: 0, cacheRead: 0 },
+  { id: 'gemini-pro-latest', provider: 'gemini', name: 'Gemini Pro', blurb: 'Google\'s smartest', input: 0, output: 0, cacheRead: 0 },
 ] as const;
 export type AiModel = (typeof AI_MODELS)[number]['id'];
+export const providerOf = (model: AiModel) => AI_MODELS.find((m) => m.id === model)?.provider ?? 'anthropic';
 
-/** US dollars for one reply's token use (estimate: list prices, cache writes at 1.25x). */
+/** US dollars for one reply's token use (estimate: list prices, cache writes at 1.25x). Gemini: 0, not estimated. */
 export function replyCost(model: AiModel, u: Partial<Anthropic.Beta.BetaUsage>): number {
   const m = AI_MODELS.find((x) => x.id === model) ?? AI_MODELS[0];
   const per = (n: number | null | undefined, price: number) => ((n ?? 0) / 1e6) * price;
@@ -61,6 +70,8 @@ export interface AiState {
 
 let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null };
 let conversation: Msg[] = [];
+/** Which company's model the conversation so far was with. Switching starts its memory afresh (the chat on screen stays). */
+let conversationProvider: string | null = null;
 let stopped = false;
 const listeners = new Set<() => void>();
 
@@ -106,6 +117,8 @@ export async function askAi(text: string, focus: string | null, model: AiModel):
   const sendReq = send();
   if (!q || state.busy || !sendReq) return;
   stopped = false;
+  if (conversationProvider !== providerOf(model)) conversation = [];
+  conversationProvider = providerOf(model);
   const p0 = history.get();
   const target = focus === null ? null : activeKey(p0, focus);
   const focusLine = target ? `Focus: ${focusName(p0, target, soundName)} (target "${target}")` : 'Focus: Whole song';
@@ -130,7 +143,7 @@ export async function askAi(text: string, focus: string | null, model: AiModel):
       const reply = res.message;
       set({ cost: state.cost + replyCost(model, reply.usage) });
       // Keep the whole reply (thinking included) so the next request continues it exactly.
-      conversation.push({ role: 'assistant', content: reply.content as unknown as Anthropic.Beta.BetaContentBlockParam[] });
+      conversation.push({ role: 'assistant', content: reply.content as unknown as Anthropic.Beta.BetaContentBlockParam[], ...(reply.raw ? { raw: reply.raw } : {}) });
       const said = reply.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n').trim();
       if (said) answer = said;
       if (reply.stop_reason === 'refusal') throw new Error('The model declined this request. Try asking in a different way.');

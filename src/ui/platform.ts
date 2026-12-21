@@ -15,9 +15,9 @@ export interface VeyraBridge {
   };
   version(): Promise<string>;
   ai: {
-    status(): Promise<{ hasKey: boolean; canEncrypt: boolean }>;
-    setKey(key: string): Promise<{ ok: boolean; error?: string }>;
-    removeKey(): Promise<{ ok: boolean }>;
+    status(): Promise<AiKeyStatus>;
+    setKey(key: string, provider?: AiProvider): Promise<{ ok: boolean; error?: string }>;
+    removeKey(provider?: AiProvider): Promise<{ ok: boolean }>;
     send(req: unknown): Promise<{ ok: true; message: unknown } | { ok: false; error: string }>;
     cancel(): Promise<void>;
   };
@@ -29,6 +29,9 @@ export interface VeyraBridge {
     onStatus(fn: (s: UpdateStatus) => void): () => void;
   };
 }
+
+export type AiProvider = 'anthropic' | 'gemini';
+export interface AiKeyStatus { hasKey: boolean; keys: Record<AiProvider, boolean>; canEncrypt: boolean }
 
 export type UpdateStatus =
   | { state: 'unsupported' }

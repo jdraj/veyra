@@ -361,7 +361,7 @@ button, input, select { font: inherit; color: inherit; }
 .menubar-drop button:hover:not(:disabled) { background: var(--accent-dim); color: var(--text); }
 .menubar-drop button:disabled { opacity: 0.4; cursor: default; }
 .menubar-drop .check { width: 16px; text-align: center; color: var(--accent-2); }
-.menubar-drop .keys { margin-left: auto; padding-left: 18px; color: var(--text-3); font-size: 11px; font-family: var(--mono); }
+.menubar-drop .keys { height: auto; display: inline; position: static; margin-left: auto; padding-left: 18px; color: var(--text-3); font-size: 11px; font-family: var(--mono); }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .menubar-sep { width: 1px; height: 16px; background: var(--line); margin: 0 6px; }
 .menubar-title { margin-left: auto; color: var(--text-3); font-size: 11px; }
@@ -630,3 +630,52 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* ---------- Contrast: native dropdown lists ---------- */
+/* Windows draws a <select>'s list itself; without this the light text landed on a white list. */
+select option, select optgroup { background: var(--bg-2); color: var(--text); }
+select option:disabled { color: var(--text-3); }
+::placeholder { color: var(--text-3); opacity: 1; }
+
+/* ---------- Menu bar: a bit roomier ---------- */
+.app { grid-template-rows: 34px 48px minmax(160px, 1fr) var(--dock-h, 300px) 24px; }
+.menubar { height: 34px; padding: 0 10px; font-size: 13px; gap: 3px; }
+.menubar-logo { font-size: 13px; margin-right: 12px; }
+.menubar-btn { height: 26px; padding: 0 11px; font-size: 13px; }
+.menubar-drop { top: 30px; min-width: 270px; }
+.menubar-drop button { white-space: nowrap; }
+.menubar-drop button .label { flex: 1; }
+.menubar-drop button { height: 28px; font-size: 12.5px; }
+.menubar-drop button.open { background: var(--accent-dim); color: var(--text); }
+.menu-sub { position: relative; }
+.menubar-drop.sub { top: -5px; left: calc(100% + 2px); min-width: 190px; animation: sub-in 120ms ease-out; transform-origin: left top; }
+@keyframes sub-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+.sub-arrow { margin-left: auto; display: inline-flex; color: var(--text-3); padding-left: 10px; }
+.menubar-drop .keys + .sub-arrow { margin-left: 6px; padding-left: 0; }
+.menubar-title { font-size: 12px; }
+
+/* ---------- AI: toolbar button and the working glow ---------- */
+@property --ai-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.btn.ai-btn { gap: 6px; padding: 0 12px; font-weight: 600; letter-spacing: 0.02em; position: relative; }
+.btn.ai-btn .glyph { color: var(--accent-2); }
+.btn.ai-btn.busy { border-color: transparent; background:
+  linear-gradient(var(--bg-3), var(--bg-3)) padding-box,
+  conic-gradient(from var(--ai-angle), #8b5cf6, #ec4899, #f59e0b, #22d3ee, #8b5cf6) border-box;
+  animation: ai-spin 2.4s linear infinite; }
+.ai-glow {
+  position: fixed; inset: 0; z-index: 250; pointer-events: none; opacity: 0;
+  transition: opacity 450ms ease;
+}
+.ai-glow.on { opacity: 1; }
+.ai-glow::before, .ai-glow::after {
+  content: ''; position: absolute; inset: 0; border-radius: 12px; padding: 3px;
+  background: conic-gradient(from var(--ai-angle), #8b5cf6, #ec4899, #f97316, #facc15, #22d3ee, #6366f1, #8b5cf6);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.ai-glow::after { padding: 14px; filter: blur(22px); opacity: 0.75; }
+.ai-glow.on::before, .ai-glow.on::after { animation: ai-spin 4s linear infinite, ai-breathe 2.2s ease-in-out infinite; }
+@keyframes ai-spin { to { --ai-angle: 360deg; } }
+@keyframes ai-breathe { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+.ai-provider { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ai-saved { margin-left: 6px; font-size: 10px; font-weight: 600; color: var(--accent-2); background: var(--accent-dim); padding: 1px 6px; border-radius: 8px; vertical-align: 1px; }

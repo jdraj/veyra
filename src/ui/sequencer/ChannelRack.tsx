@@ -139,9 +139,10 @@ export function ChannelRack() {
         <Knob target={`pattern:${pattern.id}.swing`} label="Swing" size={26} compact />
         <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 34 }}>{pattern.swing}%</span>
         <button className="btn small" onClick={clearPattern} title="Remove every drum step in this pattern (piano roll notes stay)">Clear</button>
-        <span className="hint-right">
-          {session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click or drag to add steps, right-click or right-drag to remove, scroll a step for velocity. Right-click a name to remove it'}
-        </span>
+        {(() => {
+          const hint = session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click or drag to add steps, right-click or right-drag to remove, scroll a step for velocity. Right-click a name to remove it';
+          return <span className="hint-right" title={hint}>{hint}</span>;
+        })()}
       </div>
 
       <div className={`rack-grid${rackDrop.over ? ' drop' : ''}`} ref={grid} style={{ ['--steps' as string]: pattern.steps }} data-testid="rack" {...rackDrop.props}>

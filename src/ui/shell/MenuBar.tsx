@@ -15,9 +15,11 @@ import { isInstrument, padOfKey } from '../../project/model';
 interface Entry {
   label: string;
   keys?: string;
-  run: () => void;
+  run?: () => void;
   disabled?: boolean;
   checked?: boolean;
+  /** A second level that opens to the side on hover. */
+  sub?: Entry[];
 }
 type Item = Entry | 'sep';
 interface Menu { id: string; label: string; items: () => Item[] }
@@ -66,9 +68,14 @@ export function MenuBar() {
         'sep',
         { label: 'Save', keys: 'Ctrl+S', run: () => void saveProject(false) },
         { label: 'Save as...', keys: 'Ctrl+Shift+S', run: () => void saveProject(true) },
-        ...(bridge ? [{ label: `Autosave to the project file (every ${AUTOSAVE_FILE_MINUTES} min)`, run: () => setSession({ autosaveFile: !s.autosaveFile }), checked: s.autosaveFile }] : []),
+        ...(bridge ? [{ label: `Autosave (every ${AUTOSAVE_FILE_MINUTES} mins)`, run: () => setSession({ autosaveFile: !s.autosaveFile }), checked: s.autosaveFile }] : []),
         'sep',
-        { label: 'Export audio (WAV or MP3)...', keys: 'Ctrl+E', run: () => setSession({ exportOpen: true }) },
+        {
+          label: 'Export audio', keys: 'Ctrl+E', sub: [
+            { label: 'WAV (lossless)...', run: () => setSession({ exportOpen: true, exportFormat: 'wav' }) },
+            { label: 'MP3 (smaller file)...', run: () => setSession({ exportOpen: true, exportFormat: 'mp3' }) },
+          ],
+        },
         ...(bridge ? ['sep' as const, { label: 'Exit', keys: 'Alt+F4', run: () => window.close() }] : []),
       ],
     },
@@ -81,7 +88,7 @@ export function MenuBar() {
         { label: 'Paste clip', keys: 'Ctrl+V', run: pasteClip },
         { label: 'Duplicate clip', keys: 'Ctrl+D', run: () => { if (session.selectedClip) duplicateClip(session.selectedClip); }, disabled: !s.selectedClip },
         { label: 'Delete clip', keys: 'Del', run: () => { if (session.selectedClip) deleteClip(session.selectedClip); }, disabled: !s.selectedClip },
-        { label: 'Make clip unique (own copy of its pattern)', run: () => { if (session.selectedClip) makeClipUnique(session.selectedClip); }, disabled: !s.selectedClip },
+        { label: 'Make clip unique', run: () => { if (session.selectedClip) makeClipUnique(session.selectedClip); }, disabled: !s.selectedClip },
         'sep',
         ...channelItems(),
         'sep',
@@ -92,7 +99,7 @@ export function MenuBar() {
       id: 'view', label: 'View', items: () => [
         { label: 'Piano roll', keys: 'F7', run: () => (s.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll()), checked: s.pianoOpen },
         { label: 'AI assistant', keys: 'F4', run: () => setSession({ aiOpen: !s.aiOpen }), checked: s.aiOpen },
-        { label: 'Sound shaper (envelope, EQ, effects)', keys: 'F8', run: () => setSession({ shaperOpen: !s.shaperOpen }), checked: s.shaperOpen },
+        { label: 'Sound shaper', keys: 'F8', run: () => setSession({ shaperOpen: !s.shaperOpen }), checked: s.shaperOpen },
         'sep',
         { label: 'Channel rack', keys: 'F6', run: dock('rack'), checked: s.dock === 'rack' },
         { label: 'Instruments', run: dock('instruments'), checked: s.dock === 'instruments' },
@@ -131,16 +138,7 @@ export function MenuBar() {
               {m.items().map((it, i) => it === 'sep'
                 ? <div key={`sep-${i}`} className="menu-sep" />
                 : (
-                  <button
-                    key={it.label}
-                    role="menuitem"
-                    disabled={it.disabled}
-                    onClick={() => { setOpen(null); it.run(); }}
-                  >
-                    <span className="check">{it.checked ? '✓' : ''}</span>
-                    <span className="label">{it.label}</span>
-                    {it.keys && <span className="keys">{it.keys}</span>}
-                  </button>
+                  <MenuEntry key={it.label} it={it} close={() => setOpen(null)} />
                 ))}
             </div>
           )}
@@ -206,6 +204,47 @@ export function HelpDialog() {
         )}
         <div className="actions"><button className="btn on" autoFocus onClick={close}>Close</button></div>
       </div>
+    </div>
+  );
+}
+
+/** One menu line; one with `sub` opens a second level beside it on hover (or click). */
+function MenuEntry({ it, close }: { it: Entry; close: () => void }) {
+  const [subOpen, setSubOpen] = useState(false);
+  const timer = useRef<number>(0);
+  const hover = (on: boolean) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSubOpen(on), on ? 60 : 180);
+  };
+  const row = (
+    <button
+      role="menuitem"
+      aria-haspopup={it.sub ? 'menu' : undefined}
+      aria-expanded={it.sub ? subOpen : undefined}
+      disabled={it.disabled}
+      className={subOpen ? 'open' : undefined}
+      onClick={() => { if (it.sub) { setSubOpen(true); return; } close(); it.run?.(); }}
+    >
+      <span className="check">{it.checked ? '✓' : ''}</span>
+      <span className="label">{it.label}</span>
+      {it.keys && <span className="keys">{it.keys}</span>}
+      {it.sub && <span className="sub-arrow"><Icon.chevron /></span>}
+    </button>
+  );
+  if (!it.sub) return row;
+  return (
+    <div className="menu-sub" onPointerEnter={() => hover(true)} onPointerLeave={() => hover(false)}>
+      {row}
+      {subOpen && (
+        <div className="menubar-drop sub" role="menu">
+          {it.sub.map((x) => (
+            <button key={x.label} role="menuitem" disabled={x.disabled} onClick={() => { close(); x.run?.(); }}>
+              <span className="check" />
+              <span className="label">{x.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

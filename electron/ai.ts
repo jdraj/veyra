@@ -17,20 +17,24 @@ const MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-
 /** These models can hand a declined request to another model instead of stopping. */
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
 
-const keyFile = (): string => path.join(app.getPath('userData'), 'ai-key.bin');
+const GEMINI_MODELS = new Set(['gemini-flash-latest', 'gemini-pro-latest']);
 
-let cachedKey: string | null | undefined;
+type Provider = 'anthropic' | 'gemini';
+const providerOf = (model: string): Provider => (GEMINI_MODELS.has(model) ? 'gemini' : 'anthropic');
+const keyFile = (p: Provider): string => path.join(app.getPath('userData'), p === 'gemini' ? 'ai-key-gemini.bin' : 'ai-key.bin');
+
+const cachedKey: Partial<Record<Provider, string | null>> = {};
 let current: AbortController | null = null;
 
-async function readKey(): Promise<string | null> {
-  if (cachedKey !== undefined) return cachedKey;
+async function readKey(p: Provider): Promise<string | null> {
+  if (cachedKey[p] !== undefined) return cachedKey[p]!;
   try {
-    const data = await readFile(keyFile());
-    cachedKey = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(data) : null;
+    const data = await readFile(keyFile(p));
+    cachedKey[p] = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(data) : null;
   } catch {
-    cachedKey = null;
+    cachedKey[p] = null;
   }
-  return cachedKey;
+  return cachedKey[p]!;
 }
 
 function client(key: string): Anthropic {
@@ -57,34 +61,41 @@ function explain(e: unknown): string {
 export interface AiRequest {
   model: string;
   system: string;
-  messages: Anthropic.Beta.BetaMessageParam[];
+  /** Claude's message format. A Gemini reply's own content rides along as `raw`, to send back unchanged. */
+  messages: (Anthropic.Beta.BetaMessageParam & { raw?: unknown })[];
   tools: Anthropic.Beta.BetaToolUnion[];
 }
 
-export function registerAi(): void {
-  ipcMain.handle('ai:status', async () => ({
-    hasKey: !!(await readKey()),
-    canEncrypt: safeStorage.isEncryptionAvailable(),
-  }));
+const status = async () => {
+  const anthropic = !!(await readKey('anthropic'));
+  const gemini = !!(await readKey('gemini'));
+  return { hasKey: anthropic || gemini, keys: { anthropic, gemini }, canEncrypt: safeStorage.isEncryptionAvailable() };
+};
 
-  /** Check a key with Anthropic (a free models lookup), then keep it encrypted. */
-  ipcMain.handle('ai:setKey', async (_e, raw: unknown) => {
+export function registerAi(): void {
+  ipcMain.handle('ai:status', status);
+
+  /** Check a key with its provider (a free model lookup), then keep it encrypted. */
+  ipcMain.handle('ai:setKey', async (_e, raw: unknown, which: unknown) => {
+    const provider: Provider = which === 'gemini' ? 'gemini' : 'anthropic';
     const key = typeof raw === 'string' ? raw.trim() : '';
     if (!key) return { ok: false, error: 'Paste your API key first.' };
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Windows could not encrypt the key on this computer, so Veyra will not store it.' };
     try {
-      await client(key).models.retrieve('claude-haiku-5-5');
+      if (provider === 'gemini') await checkGeminiKey(key);
+      else await client(key).models.retrieve('claude-haiku-5-5');
     } catch (e) {
-      return { ok: false, error: explain(e) };
+      return { ok: false, error: provider === 'gemini' ? explainGemini(e) : explain(e) };
     }
-    await writeFile(keyFile(), safeStorage.encryptString(key));
-    cachedKey = key;
+    await writeFile(keyFile(provider), safeStorage.encryptString(key));
+    cachedKey[provider] = key;
     return { ok: true };
   });
 
-  ipcMain.handle('ai:removeKey', async () => {
-    await rm(keyFile(), { force: true });
-    cachedKey = null;
+  ipcMain.handle('ai:removeKey', async (_e, which: unknown) => {
+    const provider: Provider = which === 'gemini' ? 'gemini' : 'anthropic';
+    await rm(keyFile(provider), { force: true });
+    cachedKey[provider] = null;
     return { ok: true };
   });
 
@@ -92,19 +103,22 @@ export function registerAi(): void {
 
   /** One model reply. The window sends what to say; the key is added here. */
   ipcMain.handle('ai:send', async (_e, req: AiRequest) => {
-    const key = await readKey();
-    if (!key) return { ok: false, error: 'Add your Anthropic API key in AI settings first.' };
-    if (!req || !MODELS.has(req.model)) return { ok: false, error: 'Unknown model.' };
+    if (!req || (!MODELS.has(req.model) && !GEMINI_MODELS.has(req.model))) return { ok: false, error: 'Unknown model.' };
+    const provider = providerOf(req.model);
+    const key = await readKey(provider);
+    if (!key) return { ok: false, error: `Add your ${provider === 'gemini' ? 'Gemini' : 'Anthropic'} API key in AI settings first.` };
     current?.abort();
     const ctrl = new AbortController();
     current = ctrl;
     try {
+      if (provider === 'gemini') return { ok: true, message: await geminiReply(key, req, ctrl.signal) };
       const fallback = FALLBACK_MODELS.has(req.model);
       const message = await client(key).beta.messages.create({
         model: req.model,
         max_tokens: 16000,
         system: req.system,
-        messages: req.messages,
+        // Strip Gemini's own copy of its turns, in case the chat switched models.
+        messages: req.messages.map(({ raw: _raw, ...m }) => m as Anthropic.Beta.BetaMessageParam),
         tools: req.tools,
         tool_choice: { type: 'auto' },
         output_config: { effort: 'medium' },
@@ -114,9 +128,108 @@ export function registerAi(): void {
       }, { signal: ctrl.signal });
       return { ok: true, message };
     } catch (e) {
-      return { ok: false, error: explain(e) };
+      return { ok: false, error: provider === 'gemini' ? explainGemini(e) : explain(e) };
     } finally {
       if (current === ctrl) current = null;
     }
   });
+}
+
+// ---------- Gemini (Google AI Studio key), over its REST API ----------
+
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+
+class GeminiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function gemini(key: string, pathAndQuery: string, body?: unknown, signal?: AbortSignal): Promise<any> {
+  const res = await fetch(`${GEMINI_API}/${pathAndQuery}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-goog-api-key': key, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: signal ?? AbortSignal.timeout(120_000),
+  });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new GeminiError(res.status, json?.error?.message ?? res.statusText);
+  return json;
+}
+
+const checkGeminiKey = (key: string) => gemini(key, 'models/gemini-flash-latest');
+
+function explainGemini(e: unknown): string {
+  if (e instanceof GeminiError) {
+    if (e.status === 400 && /api key/i.test(e.message)) return 'Google refused the API key. Check it in AI settings, or paste a new one.';
+    if (e.status === 401 || e.status === 403) return 'Google refused the API key, or it is not allowed to use this model.';
+    if (e.status === 429) return 'Your Gemini key hit its limit for now (the free tier allows a few requests a minute). Wait a minute and try again.';
+    if (e.status === 404) return 'Google does not offer that Gemini model to this key. Try the other one in AI settings.';
+    return `Gemini error ${e.status}: ${e.message}`;
+  }
+  if (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) return e.name === 'AbortError' ? 'Stopped.' : 'Gemini took too long to answer. Try again.';
+  if (e instanceof TypeError) return 'Could not reach Google. Check your internet connection.';
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Claude-format chat in, Gemini request out. Gemini's own turns are sent back exactly as it wrote them. */
+function toGeminiContents(messages: AiRequest['messages']): unknown[] {
+  const names = new Map<string, string>(); // tool call id -> tool name
+  const out: unknown[] = [];
+  for (const m of messages) {
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as any[]);
+    for (const b of blocks) if (b.type === 'tool_use') names.set(b.id, b.name);
+    if (m.role === 'assistant') {
+      out.push(m.raw ?? {
+        role: 'model',
+        parts: blocks.flatMap((b): unknown[] => (b.type === 'text' ? [{ text: b.text }] : b.type === 'tool_use' ? [{ functionCall: { name: b.name, args: b.input } }] : [])),
+      });
+      continue;
+    }
+    out.push({
+      role: 'user',
+      parts: blocks.flatMap((b): unknown[] => {
+        if (b.type === 'text') return [{ text: b.text }];
+        if (b.type === 'tool_result') {
+          const text = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c: any) => c.text ?? '').join('\n');
+          const name = names.get(b.tool_use_id) ?? 'tool';
+          const id = b.tool_use_id.startsWith('gm_') ? undefined : b.tool_use_id;
+          return [{ functionResponse: { name, ...(id ? { id } : {}), response: b.is_error ? { error: text } : { result: text } } }];
+        }
+        return [];
+      }),
+    });
+  }
+  return out;
+}
+
+/** One Gemini reply, shaped like a Claude message so the window's tool loop works the same. */
+async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
+  const json = await gemini(key, `models/${req.model}:generateContent`, {
+    systemInstruction: { parts: [{ text: req.system }] },
+    contents: toGeminiContents(req.messages),
+    tools: [{
+      functionDeclarations: req.tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema })),
+    }],
+    toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+    generationConfig: { maxOutputTokens: 16000 },
+  }, signal);
+  const cand = json?.candidates?.[0];
+  const raw = cand?.content ?? { role: 'model', parts: [] };
+  const content: any[] = [];
+  let n = 0;
+  for (const part of raw.parts ?? []) {
+    if (part.thought) continue;
+    if (typeof part.text === 'string' && part.text) content.push({ type: 'text', text: part.text });
+    if (part.functionCall) content.push({ type: 'tool_use', id: part.functionCall.id ?? `gm_${Date.now()}_${n++}`, name: part.functionCall.name, input: part.functionCall.args ?? {} });
+  }
+  const reason = cand?.finishReason;
+  const blocked = !cand || reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'BLOCKLIST' || json?.promptFeedback?.blockReason;
+  const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use' : blocked ? 'refusal' : reason === 'MAX_TOKENS' ? 'max_tokens' : 'end_turn';
+  const u = json?.usageMetadata ?? {};
+  return {
+    role: 'assistant',
+    content,
+    stop_reason,
+    usage: { input_tokens: u.promptTokenCount ?? 0, output_tokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) },
+    raw: { role: 'model', parts: raw.parts ?? [] },
+  };
 }
