@@ -64,7 +64,7 @@ const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar'
 function soundItem(id: string, name: string, meta?: string, extra = ''): Item {
   return {
     key: `sound/${id}`, label: name, meta,
-    search: `${name} ${extra} drum sound`, title: `Click to hear ${name}. Drag it onto a pad or a channel rack row to use it.`,
+    search: `${name} ${extra} drum sound`, title: `Click to hear ${name}. Drag it onto a pad, a channel rack row or a timeline track to use it.`,
     onClick: () => engine?.previewSound(id),
     drag: { kind: 'sound', soundId: id },
   };
@@ -161,13 +161,13 @@ function buildTree(library: UserSample[]): Group[] {
     },
     {
       key: 'mine', label: 'My samples', icon: 'user',
-      empty: 'Import your own WAV, MP3, OGG or FLAC files, or drop them here. Then drag one onto a pad or a channel rack row.',
+      empty: 'Import your own WAV, MP3, OGG or FLAC files, or drop them here. Then drag one onto a pad, a channel rack row or a timeline track.',
       tools: (
         <button className="btn small" data-testid="import-samples" onClick={() => { void pickAudioFiles(AUDIO_ACCEPT, true).then((f) => importSamples(f)); }}>Import samples...</button>
       ),
       items: library.map((u) => ({
         key: `sample/${u.id}`, label: u.name, meta: `${Math.max(1, Math.round(u.bytes / 1024))} KB`,
-        search: `${u.name} my samples user`, title: `Preview ${u.name}. Drag it onto a pad or a channel rack row to use it.`,
+        search: `${u.name} my samples user`, title: `Preview ${u.name}. Drag it onto a pad, a channel rack row or a timeline track to use it.`,
         onClick: () => engine?.previewSound(u.id),
         drag: { kind: 'sound', soundId: u.id },
         menu: (e: React.MouseEvent) => {

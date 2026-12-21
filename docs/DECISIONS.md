@@ -323,3 +323,17 @@ their own key, notes left alone unless asked). Choices:
   user turn carries a fresh project summary. A turn stops after 12 model steps.
 - **Desktop only.** The browser build has nowhere safe to keep a key, so it
   shows a note instead.
+
+## 34. Samples straight on the timeline
+
+Jai asked to drag an imported sample directly onto the song. Samples are a
+second kind of clip (`audioClips`, project format 7) rather than a variant
+of pattern clips, so none of the pattern code has to guess what a clip is.
+A sample clip remembers the sample's length in seconds, so it can be drawn,
+timed and exported even before the audio is loaded, and its length in ticks
+follows the tempo (the audio is never stretched). Trimming only shortens it.
+It plays once from its start; the engine also starts clips that are
+part-way through when playback starts or jumps into them. For now they play
+into the master; a proper audio track strip comes with phase 5 recording.
+Copy, paste, duplicate, move, right-click delete and track mute work the same
+as for pattern clips.

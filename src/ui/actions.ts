@@ -1,4 +1,4 @@
-import { allNotes, clipLength, createPattern, currentPattern, newId, padNoteKey, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
+import { allNotes, audioClipTicks, clipLength, type AudioClip, type Clip, createPattern, currentPattern, newId, padNoteKey, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
@@ -279,49 +279,84 @@ export function placeClip(lane: number, start: number): void {
 
 export function moveClip(id: string, lane: number, start: number, mergeKey: string): void {
   update('Move clip', (p) => {
-    const c = p.clips.find((x) => x.id === id);
+    const c = p.clips.find((x) => x.id === id) ?? p.audioClips.find((x) => x.id === id);
     if (c) { c.lane = lane; c.start = Math.max(0, start); }
   }, { mergeKey });
 }
 
 export function deleteClip(id: string): void {
-  update('Delete clip', (p) => { p.clips = p.clips.filter((c) => c.id !== id); });
+  update('Delete clip', (p) => {
+    p.clips = p.clips.filter((c) => c.id !== id);
+    p.audioClips = p.audioClips.filter((c) => c.id !== id);
+  });
   if (session.selectedClip === id) setSession({ selectedClip: null });
 }
 
-/** Make a clip longer (its pattern repeats) or shorter (it is cut off). */
+/** Make a clip longer (its pattern repeats) or shorter (it is cut off). A sample can only be trimmed. */
 export function resizeClip(id: string, length: number, mergeKey: string): void {
   update('Resize clip', (p) => {
     const c = p.clips.find((x) => x.id === id);
-    if (c) c.length = Math.max(STEP_TICKS, Math.round(length));
+    if (c) { c.length = Math.max(STEP_TICKS, Math.round(length)); return; }
+    const a = p.audioClips.find((x) => x.id === id);
+    if (!a) return;
+    const full = audioClipTicks({ ...a, length: undefined }, p.tempo);
+    const len = Math.max(STEP_TICKS / 2, Math.round(length));
+    if (len >= full) delete a.length; else a.length = len;
   }, { mergeKey });
 }
 
-/** The first bar line at or after a clip's end: where a copy of it goes. */
-function barAfter(p: Project, c: Project['clips'][number]): number {
-  const pat = p.patterns.find((x) => x.id === c.patternId);
-  const end = c.start + (pat ? clipLength(c, pat) : 0);
+/** Where a clip ends, pattern or sample. */
+export function clipEnd(p: Project, id: string): number | null {
+  const c = p.clips.find((x) => x.id === id);
+  if (c) {
+    const pat = p.patterns.find((x) => x.id === c.patternId);
+    return c.start + (pat ? clipLength(c, pat) : 0);
+  }
+  const a = p.audioClips.find((x) => x.id === id);
+  return a ? a.start + audioClipTicks(a, p.tempo) : null;
+}
+
+/** The first bar line at or after a tick: where a copy of a clip goes. */
+function barAt(p: Project, end: number): number {
   const bar = ticksPerBar(p.timeSignature);
   return Math.ceil(end / bar) * bar;
+}
+
+type AnyClip = { kind: 'pattern'; clip: Clip } | { kind: 'audio'; clip: AudioClip };
+
+function findAny(p: Project, id: string | null): AnyClip | null {
+  if (!id) return null;
+  const c = p.clips.find((x) => x.id === id);
+  if (c) return { kind: 'pattern', clip: c };
+  const a = p.audioClips.find((x) => x.id === id);
+  return a ? { kind: 'audio', clip: a } : null;
+}
+
+/** Add a copy of a clip at `start` on `lane`; returns the new id. */
+function addCopy(src: AnyClip, lane: number, start: number, label: string): string {
+  const id = newId('clip');
+  update(label, (d) => {
+    if (src.kind === 'pattern') d.clips.push({ ...src.clip, id, lane, start });
+    else d.audioClips.push({ ...src.clip, id, lane, start });
+  });
+  setSession({ selectedClip: id });
+  return id;
 }
 
 /** Put a copy of a clip on the same track, starting at the next bar after it. */
 export function duplicateClip(id: string): void {
   const p = history.get();
-  const c = p.clips.find((x) => x.id === id);
-  if (!c) return;
-  const nid = newId('clip');
-  const start = barAfter(p, c);
-  update('Duplicate clip', (d) => { d.clips.push({ ...c, id: nid, start }); });
-  setSession({ selectedClip: nid });
+  const src = findAny(p, id);
+  if (!src) return;
+  addCopy(src, src.clip.lane, barAt(p, clipEnd(p, id) ?? src.clip.start), 'Duplicate clip');
 }
 
-let clipboard: { clipId: string; patternId: string; length?: number; lane: number; start: number } | null = null;
+let clipboard: AnyClip | null = null;
 
 export function copyClip(id: string): void {
-  const c = history.get().clips.find((x) => x.id === id);
-  if (!c) return;
-  clipboard = { clipId: c.id, patternId: c.patternId, length: c.length, lane: c.lane, start: c.start };
+  const src = findAny(history.get(), id);
+  if (!src) return;
+  clipboard = structuredClone(src);
   toast('Clip copied. Ctrl+V pastes it at the next bar to its right.');
 }
 
@@ -333,20 +368,24 @@ export function copyClip(id: string): void {
 export function pasteClip(): void {
   if (!clipboard) return;
   const p = history.get();
-  if (!p.patterns.some((x) => x.id === clipboard!.patternId)) { toast('The copied clip\'s pattern was deleted.'); return; }
   const cb = clipboard;
-  const anchor = p.clips.find((x) => x.id === session.selectedClip)
-    ?? p.clips.find((x) => x.id === cb.clipId)
-    ?? { id: '', patternId: cb.patternId, lane: cb.lane, start: cb.start, ...(cb.length !== undefined ? { length: cb.length } : {}) };
-  const lane = anchor.lane;
-  const start = barAfter(p, anchor);
-  const nid = newId('clip');
-  update('Paste clip', (d) => {
-    const clip = { id: nid, patternId: cb.patternId, lane, start } as Project['clips'][number];
-    if (cb.length !== undefined) clip.length = cb.length;
-    d.clips.push(clip);
+  if (cb.kind === 'pattern' && !p.patterns.some((x) => x.id === cb.clip.patternId)) { toast('The copied clip\'s pattern was deleted.'); return; }
+  const anchorId = findAny(p, session.selectedClip) ? session.selectedClip! : findAny(p, cb.clip.id) ? cb.clip.id : null;
+  const lane = anchorId ? findAny(p, anchorId)!.clip.lane : cb.clip.lane;
+  const end = anchorId ? clipEnd(p, anchorId)! : cb.clip.start;
+  addCopy(cb, lane, barAt(p, end), 'Paste clip');
+}
+
+/** Put a sample on the timeline (dropped from the browser). */
+export function placeAudioClip(soundId: string, lane: number, start: number): string | null {
+  const s = kit?.sounds.get(soundId);
+  if (!s) { toast('That sample is not loaded.', 'error'); return null; }
+  const id = newId('clip');
+  update(`Place ${s.name}`, (p) => {
+    p.audioClips.push({ id, soundId, lane, start: Math.max(0, Math.round(start)), seconds: s.buffer.duration, gain: 1 });
   });
-  setSession({ selectedClip: nid });
+  setSession({ selectedClip: id });
+  return id;
 }
 
 /** Right-click on a drum sound's row: remove its steps and notes from this pattern. */
@@ -415,11 +454,26 @@ export async function importSamples(files: File[], pad?: number): Promise<void> 
   engine.applyProject(history.get());
 }
 
+/** Audio files dropped from Windows onto a timeline track: add them to My samples and place them one after another. */
+export async function importSamplesToTimeline(files: File[], lane: number, start: number): Promise<void> {
+  if (!engine || !kit || !files.length) return;
+  const { imported, errors } = await importFiles(engine.ctx, kit, files);
+  for (const e of errors) toast(e, 'error');
+  let at = start;
+  for (const s of imported) {
+    const id = placeAudioClip(s.id, lane, at);
+    const end = id ? clipEnd(history.get(), id) : null;
+    if (end !== null) at = end;
+  }
+  engine.applyProject(history.get());
+}
+
 export async function deleteSample(id: string): Promise<void> {
   if (!kit) return;
-  const used = history.get().channels.some((c) => c.kind === 'drums' && c.pads.some((pd) => pd.soundId === id));
+  const p = history.get();
+  const used = p.channels.some((c) => c.kind === 'drums' && c.pads.some((pd) => pd.soundId === id)) || p.audioClips.some((a) => a.soundId === id);
   const name = kit.sounds.get(id)?.name ?? 'This sample';
-  if (used && !window.confirm(`${name} is on a pad in this project. Remove it from your library anyway? The pad will go silent.`)) return;
+  if (used && !window.confirm(`${name} is used in this project (on a pad or the timeline). Remove it from your library anyway? It will go silent.`)) return;
   await removeSample(kit, id);
   engine?.applyProject(history.get());
 }

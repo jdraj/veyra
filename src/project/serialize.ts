@@ -1,5 +1,5 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
+import { padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type AudioClip, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
 import { isScaleId } from './scales';
 import { parseEffects } from './effects';
 
@@ -75,6 +75,7 @@ export function parseProject(text: string): ParseResult {
     patterns: [],
     currentPatternId: '',
     clips: [],
+    audioClips: [],
     tracks: [],
     key: {
       root: Number.isInteger(raw.key?.root) && raw.key.root >= 0 && raw.key.root < 12 ? raw.key.root : base.key.root,
@@ -247,6 +248,18 @@ export function parseProject(text: string): ParseResult {
     const clip: Clip = { id: rc.id, patternId: rc.patternId, lane: num(rc.lane, 0, 0, 63, 'Clip lane'), start: num(rc.start, 0, 0, 1e9, 'Clip position') };
     if (rc.length !== undefined) clip.length = num(rc.length, 960, 60, 1e9, 'Clip length');
     p.clips.push(clip);
+  }
+  // Samples on the timeline (version 7). Older files have none.
+  const rawAudio: any[] = Array.isArray(raw.audioClips) ? raw.audioClips : [];
+  for (const ra of rawAudio) {
+    if (!ra || typeof ra.id !== 'string' || typeof ra.soundId !== 'string' || !(typeof ra.seconds === 'number' && ra.seconds > 0)) continue;
+    const a: AudioClip = {
+      id: ra.id, soundId: ra.soundId,
+      lane: num(ra.lane, 0, 0, 63, 'Audio clip lane'), start: num(ra.start, 0, 0, 1e9, 'Audio clip position'),
+      seconds: Math.min(3600, ra.seconds), gain: num(ra.gain, 1, 0, 1, 'Audio clip level'),
+    };
+    if (ra.length !== undefined) a.length = num(ra.length, 960, 30, 1e9, 'Audio clip length');
+    p.audioClips.push(a);
   }
   // Timeline tracks (version 5). Older files: every track on.
   const rawTracks: any[] = Array.isArray(raw.tracks) ? raw.tracks : [];

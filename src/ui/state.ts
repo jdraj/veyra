@@ -239,16 +239,23 @@ export function useTransportPlaying(): boolean {
  * output-latency early means an arpeggiator's notes, which come back into
  * Veyra and are delayed by the same latency, land on the beat.
  */
+let clockOffset: number | null = null; // performance.now() ms minus audio-clock ms
+
 function sendClock(bytes: number[], time: number): void {
   if (!engine || !session.clockOut) return;
   const ctx = engine.ctx as AudioContext;
   const now = performance.now();
   // getOutputTimestamp pairs an audio time with the moment it reaches the
-  // speakers, which is steadier than reading currentTime and now separately.
+  // speakers. Each reading jitters by a few ms on a busy machine, so the
+  // offset between the two clocks is smoothed instead of re-read per pulse:
+  // pulses then stay evenly spaced, which is what a synced device follows.
   const ts = ctx.getOutputTimestamp?.();
-  const heard = ts && ts.performanceTime && ts.contextTime !== undefined
-    ? ts.performanceTime + (time - ts.contextTime) * 1000
-    : now + (time - ctx.currentTime + engine.outputLatency) * 1000;
+  const reading = ts && ts.performanceTime && ts.contextTime !== undefined
+    ? ts.performanceTime - ts.contextTime * 1000
+    : now - (ctx.currentTime - engine.outputLatency) * 1000;
+  if (bytes[0] === 0xfa || clockOffset === null || Math.abs(reading - clockOffset) > 30) clockOffset = reading;
+  else clockOffset += (reading - clockOffset) * 0.02;
+  const heard = clockOffset + time * 1000;
   midi.send(session.clockOut, bytes, Math.max(now, heard - engine.outputLatency * 1000));
 }
 

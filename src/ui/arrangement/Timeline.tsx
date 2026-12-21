@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
-import { allNotes, clipLength, laneAudible, patternTicks, stepTick, trackOf, type Clip, type Project, type TrackSettings } from '../../project/model';
-import { addBeatSet, setPlayMode, deleteClip, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
+import { secondsPerTick, snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
+import { allNotes, audioClipTicks, clipLength, laneAudible, patternTicks, stepTick, trackOf, type AudioClip, type Project, type TrackSettings } from '../../project/model';
+import { addBeatSet, setPlayMode, deleteClip, importSamplesToTimeline, moveClip, placeAudioClip, placeClip, resizeClip, selectPattern } from '../actions';
 import { useDropTarget } from '../components/drag';
 import { addStarterSet } from '../channels';
 import { useFrame } from '../components/useFrame';
-import { engine, history, session, setSession, update, useProject, useSession, useTransportPlaying } from '../state';
+import { engine, history, kit, session, setSession, update, useProject, useSession, useTransportPlaying } from '../state';
 
 /**
  * The arrangement timeline, drawn on a canvas so it stays smooth with
@@ -39,6 +39,26 @@ type Drag =
 
 let gestureId = 0;
 
+interface Hit { id: string; lane: number; start: number; end: number; patternId?: string; audio?: AudioClip }
+
+/** A sample's loudness outline, worked out once per sound: the peak of every 5 ms. */
+const peakCache = new Map<string, Float32Array>();
+const PEAK_SECONDS = 0.005;
+function peaksOf(soundId: string): Float32Array | null {
+  const hit = peakCache.get(soundId);
+  if (hit) return hit;
+  const buf = kit?.sounds.get(soundId)?.buffer;
+  if (!buf) return null;
+  const per = Math.max(1, Math.round(buf.sampleRate * PEAK_SECONDS));
+  const out = new Float32Array(Math.ceil(buf.length / per));
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); const k = (i / per) | 0; if (v > out[k]) out[k] = v; }
+  }
+  peakCache.set(soundId, out);
+  return out;
+}
+
 export function Timeline() {
   const project = useProject();
   useSession(); // redraw the selection
@@ -63,14 +83,20 @@ export function Timeline() {
   const xToTick = (x: number) => Math.max(0, view.current.scroll + x / view.current.pxPerTick);
   const tickToX = (t: number) => (t - view.current.scroll) * view.current.pxPerTick;
   const laneAt = (y: number) => Math.floor((y - TOP) / LANE_H);
-  const clipAt = (x: number, y: number): Clip | undefined => {
+  /** The clip under the mouse: a pattern clip or a sample, whichever is on top. */
+  const clipAt = (x: number, y: number): Hit | undefined => {
     const p = projRef.current;
     const lane = laneAt(y);
     const tick = xToTick(x);
-    return [...p.clips].reverse().find((c) => {
-      const pat = p.patterns.find((q) => q.id === c.patternId);
-      return pat && c.lane === lane && tick >= c.start && tick < c.start + clipLength(c, pat);
+    const audio = [...p.audioClips].reverse().find((a) => a.lane === lane && tick >= a.start && tick < a.start + audioClipTicks(a, p.tempo));
+    if (audio) return { id: audio.id, lane, start: audio.start, end: audio.start + audioClipTicks(audio, p.tempo), audio };
+    const c = [...p.clips].reverse().find((k) => {
+      const pat = p.patterns.find((q) => q.id === k.patternId);
+      return pat && k.lane === lane && tick >= k.start && tick < k.start + clipLength(k, pat);
     });
+    if (!c) return undefined;
+    const pat = p.patterns.find((q) => q.id === c.patternId)!;
+    return { id: c.id, lane, start: c.start, end: c.start + clipLength(c, pat), patternId: c.patternId };
   };
 
   useFrame(() => {
@@ -115,8 +141,7 @@ export function Timeline() {
       const hit = clipAt(x, y);
       if (hit) {
         setSession({ selectedClip: hit.id });
-        const pat = p.patterns.find((q) => q.id === hit.patternId)!;
-        if (tickToX(hit.start + clipLength(hit, pat)) - x <= EDGE_PX) {
+        if (tickToX(hit.end) - x <= EDGE_PX) {
           drag.current = { kind: 'clip-resize', id: hit.id, start: hit.start, key: `clip-${++gestureId}` };
         } else {
           drag.current = { kind: 'clip', id: hit.id, grab: tick, start: hit.start, key: `clip-${++gestureId}`, moved: false };
@@ -138,8 +163,7 @@ export function Timeline() {
       const sx = tickToX(p.loop.start), ex = tickToX(p.loop.end);
       const inLoop = y >= RULER_H && y < TOP;
       const hit = y >= TOP ? clipAt(x, y) : undefined;
-      const hitPat = hit && p.patterns.find((q) => q.id === hit.patternId);
-      if (hit && hitPat && tickToX(hit.start + clipLength(hit, hitPat)) - x <= EDGE_PX) {
+      if (hit && tickToX(hit.end) - x <= EDGE_PX) {
         wrap.current!.style.cursor = 'ew-resize';
         return;
       }
@@ -205,11 +229,17 @@ export function Timeline() {
 
   // Beats and starter sets dropped on the timeline land where you let go.
   const drop = useDropTarget(
-    (pl) => pl.kind === 'beat' || pl.kind === 'set',
+    (pl) => pl.kind === 'beat' || pl.kind === 'set' || pl.kind === 'sound',
     (pl, cx, cy) => {
       const rect = wrap.current!.getBoundingClientRect();
       const p = projRef.current;
       const lane = Math.min(LANES - 1, Math.max(0, laneAt(cy - rect.top)));
+      if (pl.kind === 'sound') {
+        // A sample lands where you let go, on the snap grid (a beat when snap is off).
+        placeAudioClip(pl.soundId, lane, snapTick(xToTick(cx - rect.left), p.snap === 'off' ? 'beat' : p.snap, p.timeSignature, true));
+        setPlayMode('song');
+        return;
+      }
       const start = snapTick(xToTick(cx - rect.left), 'bar', p.timeSignature, true);
       if (pl.kind === 'beat') addBeatSet(pl.beat);
       else if (pl.kind === 'set') addStarterSet(pl.set);
@@ -235,7 +265,17 @@ export function Timeline() {
         const y = e.clientY - r.top;
         if (y >= RULER_H && y < TOP) update(projRef.current.loop.enabled ? 'Loop off' : 'Loop on', (q) => { q.loop.enabled = !q.loop.enabled; });
         const hit = y >= TOP ? clipAt(e.clientX - r.left, y) : undefined;
-        if (hit) { selectPattern(hit.patternId); setSession({ dock: 'rack' }); }
+        if (hit?.patternId) { selectPattern(hit.patternId); setSession({ dock: 'rack' }); }
+      }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        const r = wrap.current!.getBoundingClientRect();
+        const p = projRef.current;
+        const lane = Math.min(LANES - 1, Math.max(0, laneAt(e.clientY - r.top)));
+        void importSamplesToTimeline([...e.dataTransfer.files], lane, snapTick(xToTick(e.clientX - r.left), p.snap === 'off' ? 'beat' : p.snap, p.timeSignature, true));
+        setPlayMode('song');
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -418,11 +458,50 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.globalAlpha = 1;
   }
 
+  // Samples on the timeline: a grey block with the sample's outline.
+  const spt = secondsPerTick(p.tempo);
+  for (const a of p.audioClips) {
+    const len = audioClipTicks(a, p.tempo);
+    const cx = x(a.start), cw = len * v.pxPerTick;
+    if (cx > w || cx + cw < 0) continue;
+    const cy = TOP + a.lane * LANE_H + 3, ch = LANE_H - 6;
+    g.globalAlpha = laneAudible(p, a.lane) ? 1 : 0.35;
+    g.fillStyle = 'rgba(244,244,247,0.08)';
+    g.fillRect(cx, cy, cw, ch);
+    g.fillStyle = 'rgba(244,244,247,0.35)';
+    g.fillRect(cx, cy, cw, 1); g.fillRect(cx, cy + ch - 1, cw, 1); g.fillRect(cx, cy, 1, ch); g.fillRect(cx + cw - 1, cy, 1, ch);
+    if (a.id === session.selectedClip) {
+      g.strokeStyle = '#f4f4f7';
+      g.lineWidth = 1.5;
+      g.strokeRect(cx + 0.75, cy + 0.75, cw - 1.5, ch - 1.5);
+      g.lineWidth = 1;
+    }
+    g.save();
+    g.beginPath(); g.rect(cx, cy, cw, ch); g.clip();
+    const peaks = peaksOf(a.soundId);
+    if (peaks) {
+      g.fillStyle = 'rgba(244,244,247,0.5)';
+      const mid = cy + 12 + (ch - 14) / 2, amp = (ch - 14) / 2;
+      const x0 = Math.max(cx, 0), x1 = Math.min(cx + cw, w);
+      for (let px = Math.floor(x0); px < x1; px++) {
+        const t0 = ((px - cx) / v.pxPerTick) * spt, t1 = ((px + 1 - cx) / v.pxPerTick) * spt;
+        let pk = 0;
+        for (let k = Math.floor(t0 / PEAK_SECONDS); k <= Math.min(peaks.length - 1, Math.floor(t1 / PEAK_SECONDS)); k++) pk = Math.max(pk, peaks[k]);
+        const hgt = Math.max(0.5, pk * amp);
+        g.fillRect(px, mid - hgt, 1, hgt * 2);
+      }
+    }
+    g.fillStyle = '#e4e4ea';
+    g.fillText(kit?.sounds.get(a.soundId)?.name ?? 'Missing sample', cx + 5, cy + 9);
+    g.restore();
+    g.globalAlpha = 1;
+  }
+
   // Empty state.
-  if (p.clips.length === 0) {
+  if (p.clips.length === 0 && p.audioClips.length === 0) {
     g.fillStyle = C.text;
     g.textAlign = 'center';
-    g.fillText('Click a track to place the selected pattern here. Drag a clip\'s right edge to repeat it. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
+    g.fillText('Click a track to place the selected pattern here, or drag a sample onto it. Drag a clip\'s right edge to repeat it. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
     g.textAlign = 'left';
   }
 
