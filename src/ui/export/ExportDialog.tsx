@@ -6,7 +6,7 @@ import { exportRange, rangeSeconds, tailSeconds, type ExportWhat } from '../../p
 import { currentPattern } from '../../project/model';
 import { formatTime } from '../../engine/transport/timing';
 import { bridge, downloadFile } from '../platform';
-import { history, kit, setSession, toast, useProject } from '../state';
+import { history, kit, session, setSession, toast, useProject } from '../state';
 
 /**
  * Export to WAV or MP3. Rendering uses the same engine as playback, faster than real
@@ -18,7 +18,7 @@ export function ExportDialog() {
   const [loops, setLoops] = useState(4);
   const [rate, setRate] = useState(44100);
   const [bits, setBits] = useState<BitDepth>(24);
-  const [format, setFormat] = useState<'wav' | 'mp3'>('wav');
+  const [format, setFormat] = useState<'wav' | 'mp3'>(() => session.exportFormat);
   const [kbps, setKbps] = useState<Mp3Bitrate>(320);
   const [progress, setProgress] = useState<number | null>(null);
 

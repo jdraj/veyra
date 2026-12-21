@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FloatWindow } from '../components/FloatWindow';
 import { Glyph } from '../components/icons';
-import { bridge } from '../platform';
+import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
-import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 
 const MODEL_KEY = 'veyra.aiModel';
 const loadModel = (): AiModel => {
   const m = localStorage.getItem(MODEL_KEY);
   return (AI_MODELS.find((x) => x.id === m)?.id ?? 'claude-opus-5-5');
+};
+/** The chosen model if its key is saved, otherwise the first model that has one. */
+const usable = (model: AiModel, st: AiKeyStatus | null): AiModel => {
+  if (!st || st.keys[providerOf(model)]) return model;
+  return AI_MODELS.find((m) => st.keys[m.provider])?.id ?? model;
 };
 const soundName = (id: string) => kit?.sounds.get(id)?.name;
 const money = (usd: number) => (usd < 0.01 ? 'under 1 cent' : usd < 1 ? `about ${Math.round(usd * 100)} cents` : `about $${usd.toFixed(2)}`);
@@ -25,13 +30,13 @@ export function AiPanel() {
   const [scope, setScope] = useState<'focus' | 'song'>('focus');
   const [model, setModel] = useState<AiModel>(loadModel);
   const [text, setText] = useState('');
-  const [keyState, setKeyState] = useState<{ hasKey: boolean; canEncrypt: boolean } | null>(null);
+  const [keyState, setKeyState] = useState<AiKeyStatus | null>(null);
   const [settings, setSettings] = useState(false);
   const list = useRef<HTMLDivElement>(null);
 
   const desktop = !!bridge?.ai;
   useEffect(() => {
-    if (desktop) void bridge!.ai.status().then((st) => { setKeyState(st); if (!st.hasKey) setSettings(true); });
+    if (desktop) void bridge!.ai.status().then((st) => { setKeyState(st); setModel((m) => usable(m, st)); if (!st.hasKey) setSettings(true); });
   }, [desktop]);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [ai.items.length, ai.busy, ai.live?.length]);
   useEffect(() => { try { localStorage.setItem(MODEL_KEY, model); } catch { /* ignore */ } }, [model]);
@@ -39,7 +44,7 @@ export function AiPanel() {
   const target = activeKey(project, s.selectedChannel);
   const focus = scope === 'song' ? null : target;
   const focusLabel = focusName(project, target, soundName);
-  const ready = aiAvailable() && (!desktop || keyState?.hasKey);
+  const ready = aiAvailable() && (!desktop || !!keyState?.keys[providerOf(model)]);
   const submit = () => {
     if (!text.trim() || ai.busy) return;
     void askAi(text, focus, model);
@@ -73,7 +78,7 @@ export function AiPanel() {
         {!aiAvailable() ? (
           <div className="ai-note">The AI assistant works in the Veyra desktop app, where your API key can be stored safely.</div>
         ) : settings && desktop ? (
-          <AiSettings state={keyState} model={model} setModel={setModel} onChange={(st) => { setKeyState(st); if (st.hasKey) setSettings(false); }} />
+          <AiSettings state={keyState} model={model} setModel={setModel} onChange={(st, done) => { setKeyState(st); setModel((m) => usable(m, st)); if (done && st.hasKey) setSettings(false); }} />
         ) : (
           <>
             <div className="ai-list" ref={list} aria-live="polite" data-testid="ai-messages">
@@ -119,7 +124,9 @@ export function AiPanel() {
                 : <button className="btn on" onClick={submit} disabled={!ready || !text.trim()} data-testid="ai-send">Send</button>}
             </div>
             <div className="ai-foot">
-              <span title="An estimate from Anthropic's list prices. Your Anthropic console shows the exact amount.">This chat: {money(ai.cost)}</span>
+              {providerOf(model) === 'gemini'
+                ? <span title="Gemini use is free within Google's free tier limits; paid use shows in Google AI Studio.">Gemini: cost shown in Google AI Studio</span>
+                : <span title="An estimate from Anthropic's list prices. Your Anthropic console shows the exact amount.">This chat: {money(ai.cost)}</span>}
               <button className="link" onClick={clearChat} disabled={ai.busy || !ai.items.length}>New chat</button>
             </div>
           </>
@@ -129,44 +136,65 @@ export function AiPanel() {
   );
 }
 
+const PROVIDERS: { id: AiProvider; name: string; where: string; placeholder: string; billing: string }[] = [
+  {
+    id: 'gemini', name: 'Google Gemini', placeholder: 'AIza...',
+    where: 'Create a free key at aistudio.google.com (Get API key). It has a free tier with a few requests a minute; no card needed.',
+    billing: 'The free tier costs nothing. Google may use free-tier requests to improve its products; turning on billing in AI Studio stops that and raises the limits.',
+  },
+  {
+    id: 'anthropic', name: 'Anthropic (Claude)', placeholder: 'sk-ant-...',
+    where: 'Create a key at console.anthropic.com (API keys) and set a monthly spend limit there. API use is billed separately from a Claude Pro plan.',
+    billing: 'You pay Anthropic for what you use. A typical tweak costs a few cents with Opus, less with Sonnet or Haiku.',
+  },
+];
+
 function AiSettings({ state, model, setModel, onChange }: {
-  state: { hasKey: boolean; canEncrypt: boolean } | null;
+  state: AiKeyStatus | null;
   model: AiModel;
   setModel: (m: AiModel) => void;
-  onChange: (s: { hasKey: boolean; canEncrypt: boolean }) => void;
+  onChange: (s: AiKeyStatus, done: boolean) => void;
 }) {
+  return (
+    <div className="ai-settings">
+      {PROVIDERS.map((p) => <KeyRow key={p.id} provider={p} saved={!!state?.keys[p.id]} onChange={onChange} />)}
+      <p className="ai-small">
+        Keys are encrypted by Windows and kept only on this PC. They never go into project files, autosaves or exports. Requests go straight from
+        this PC to Google or Anthropic. They contain your project's settings (names, knob values, effects) and your message, never audio.
+      </p>
+      <h4>Model</h4>
+      <select value={model} onChange={(e) => setModel(e.target.value as AiModel)} aria-label="AI model">
+        {AI_MODELS.map((m) => (
+          <option key={m.id} value={m.id} disabled={!!state && !state.keys[m.provider]}>
+            {m.name}: {m.blurb}{m.provider === 'anthropic' ? ` ($${m.input} / $${m.output} per million tokens)` : ''}{state && !state.keys[m.provider] ? ' (add its key first)' : ''}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function KeyRow({ provider: p, saved, onChange }: { provider: (typeof PROVIDERS)[number]; saved: boolean; onChange: (s: AiKeyStatus, done: boolean) => void }) {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const save = async () => {
     setBusy(true); setMsg(null);
-    const r = await bridge!.ai.setKey(key);
+    const r = await bridge!.ai.setKey(key, p.id);
     setBusy(false);
-    if (r.ok) { setKey(''); onChange(await bridge!.ai.status()); } else setMsg(r.error ?? 'That did not work.');
+    if (r.ok) { setKey(''); setMsg('Saved.'); onChange(await bridge!.ai.status(), true); } else setMsg(r.error ?? 'That did not work.');
   };
-  const remove = async () => { await bridge!.ai.removeKey(); onChange(await bridge!.ai.status()); setMsg('Key removed from this PC.'); };
+  const forget = async () => { await bridge!.ai.removeKey(p.id); onChange(await bridge!.ai.status(), false); setMsg('Key removed from this PC.'); };
   return (
-    <div className="ai-settings">
-      <h4>Your Anthropic API key</h4>
-      {state?.hasKey ? (
-        <p>A key is saved on this PC. <button className="link" onClick={() => void remove()}>Remove it</button></p>
-      ) : (
-        <p>Create a key at console.anthropic.com (API keys), and set a monthly spend limit there. Then paste it here.</p>
-      )}
+    <div className="ai-provider" data-testid={`ai-key-${p.id}`}>
+      <h4>{p.name} {saved && <span className="ai-saved">Key saved</span>}</h4>
+      <p>{saved ? <>A key is saved on this PC. <button className="link" onClick={() => void forget()}>Remove it</button></> : p.where}</p>
       <div className="ai-key">
-        <input type="password" value={key} placeholder={state?.hasKey ? 'Paste a new key to replace it' : 'sk-ant-...'} onChange={(e) => setKey(e.target.value)} aria-label="API key" autoComplete="off" spellCheck={false} />
+        <input type="password" value={key} placeholder={saved ? 'Paste a new key to replace it' : p.placeholder} onChange={(e) => setKey(e.target.value)} aria-label={`${p.name} API key`} autoComplete="off" spellCheck={false} />
         <button className="btn on" disabled={!key.trim() || busy} onClick={() => void save()}>{busy ? 'Checking...' : 'Check and save'}</button>
       </div>
       {msg && <p className="ai-msg-line">{msg}</p>}
-      <p className="ai-small">
-        The key is encrypted by Windows and kept only on this PC. It never goes into project files, autosaves or exports. Requests go straight from
-        this PC to Anthropic. They contain your project's settings (names, knob values, effects) and your message, never audio.
-      </p>
-      <h4>Model</h4>
-      <select value={model} onChange={(e) => setModel(e.target.value as AiModel)} aria-label="AI model">
-        {AI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}: {m.blurb} (${m.input} / ${m.output} per million tokens)</option>)}
-      </select>
-      <p className="ai-small">You pay Anthropic directly for what you use. A typical tweak costs a few cents with Opus, less with Sonnet or Haiku.</p>
+      <p className="ai-small">{p.billing}</p>
     </div>
   );
 }

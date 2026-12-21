@@ -7,6 +7,7 @@ import { useFrame } from '../components/useFrame';
 import { setPlayMode, setRecording } from '../actions';
 import { engine, kit, saveProject, setSession, update, useActiveKey, useProject, useSession, useTransportPlaying } from '../state';
 import { openPianoRoll } from '../channels';
+import { AiButton } from '../ai/AiGlow';
 import { padOfKey } from '../../project/model';
 
 const SNAP_LABELS: Record<Snap, string> = { bar: 'Bar', beat: 'Beat', '1/8': '1/8', '1/16': '1/16', off: 'Off' };
@@ -105,6 +106,7 @@ export function Toolbar() {
       >
         <Glyph name="shaper" size={15} />
       </button>
+      <AiButton />
 
       <div className="spacer" />
 

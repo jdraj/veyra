@@ -134,8 +134,11 @@ await check('menu bar: Edit has undo, File opens export, Help shows shortcuts', 
   await undo.click();
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 120);
   await page.getByTestId('menu-file').click();
-  await page.getByRole('menuitem', { name: /Export audio/ }).click();
+  // Export audio opens a second level on hover: WAV or MP3.
+  await page.getByRole('menuitem', { name: /Export audio/ }).hover();
+  await page.getByRole('menuitem', { name: /^MP3/ }).click();
   await page.getByTestId('export-dialog').waitFor();
+  assert.equal(await page.getByTestId('format-mp3').getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Escape');
   await page.getByTestId('export-dialog').waitFor({ state: 'detached' });
   await page.getByTestId('menu-help').click();
@@ -533,6 +536,7 @@ await check('export: the current pattern as a 16-bit WAV of the right length', a
   await page.getByTestId('export-dialog').waitFor();
   await page.getByLabel('What').selectOption('pattern');
   await page.getByLabel('Loops').selectOption('2');
+  await page.getByTestId('format-wav').click(); // Ctrl+E opens on the last format used (MP3, from the menu check)
   await page.getByLabel('Bit depth').selectOption('16');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-run').click()]);
   const path = 'test-results/export.wav';
@@ -1083,8 +1087,10 @@ await check('drag a filter from the effects pack onto one drum sound', async () 
 await check('AI assistant: works on the focused sound through Veyra tools; one undo step', async () => {
   await page.evaluate(() => {
     window.__aiRequests = [];
+    window.__aiGate = new Promise((r) => { window.__aiOpenGate = r; });
     window.__veyraAi.setAiTransport(async (req) => {
       window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      await window.__aiGate;
       const usage = { input_tokens: 3000, output_tokens: 200 };
       if (window.__aiRequests.length === 1) {
         return { ok: true, message: { content: [{ type: 'text', text: 'Adding low end.' }, { type: 'tool_use', id: 't1', name: 'set_eq', input: { target: 'drums:0', low_db: 5, low_hz: 60 } }, { type: 'tool_use', id: 't2', name: 'set_tuning', input: { target: 'drums:0', semitones: -2 } }], stop_reason: 'tool_use', usage } };
@@ -1094,12 +1100,18 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
     window.__veyra.setSession({ selectedChannel: 'drums:0' });
     document.activeElement?.blur();
   });
-  await page.keyboard.press('F4');
+  // One click on the toolbar's AI button opens it.
+  await page.getByTestId('ai-button').click();
   await page.getByTestId('ai-window').waitFor();
   assert.match(await page.getByTestId('ai-focus').textContent(), /Focus: /);
   await page.getByTestId('ai-input').fill('make the kick deeper');
   await page.getByTestId('ai-input').press('Enter');
+  // While it works, the edge of the window glows.
+  await page.locator('[data-testid="ai-glow"][data-on="true"]').waitFor();
+  await page.screenshot({ path: 'test-results/ai-glow.png' });
+  await page.evaluate(() => window.__aiOpenGate());
   await page.getByTestId('ai-pending').waitFor();
+  assert.equal(await page.getByTestId('ai-glow').getAttribute('data-on'), 'false');
   const pad = () => page.evaluate(() => window.__veyra.history.get().channels[0].pads[0]);
   assert.equal((await pad()).eq.low, 5);
   assert.equal((await pad()).pitch, -2);

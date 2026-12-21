@@ -20,6 +20,7 @@ import { HelpDialog, MenuBar } from './MenuBar';
 import { UpdateSaveDialog } from './Updates';
 import { DragGhost } from '../components/drag';
 import { AskDialogHost } from '../components/AskDialog';
+import { AiGlow } from '../ai/AiGlow';
 import { openPianoRoll } from '../channels';
 
 export function App() {
@@ -108,6 +109,7 @@ export function App() {
       {session.exportOpen && <ExportDialog />}
       {session.updatePrompt && <UpdateSaveDialog />}
       <AskDialogHost />
+      <AiGlow />
       {session.restore && session.audioReady && (
         <div className="modal-back">
           <div className="modal" role="dialog" aria-label="Restore unsaved work" data-testid="restore-dialog">

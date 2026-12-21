@@ -1,6 +1,7 @@
 /* Veyra design tokens. Minimal by intent: greys do the work, purple marks
    what is active or selected, coral is reserved for record and clipping. */
 :root {
+  color-scheme: dark;   /* Windows draws dropdown lists, scrollbars and pickers dark too */
   --bg-0: #0f0f13;      /* app background */
   --bg-1: #14141a;      /* panels */
   --bg-2: #1b1b24;      /* raised surfaces, headers */
@@ -11,7 +12,7 @@
 
   --text: #f4f4f7;
   --text-2: #a3a3b2;
-  --text-3: #6c6c7c;
+  --text-3: #8b8b9b;    /* at least 4.5:1 on every panel colour */
 
   --accent: #8b5cf6;
   --accent-2: #a78bfa;

@@ -87,6 +87,8 @@ export interface Session {
   /** The clip selected on the timeline (for Delete, copy, paste, duplicate). */
   selectedClip: string | null;
   exportOpen: boolean;
+  /** The format the export dialog starts on (File > Export audio > WAV or MP3). */
+  exportFormat: 'wav' | 'mp3';
   /** An autosave from a session that ended with unsaved changes, offered for restore. */
   restore: AutosaveData | null;
   recording: boolean;
@@ -123,7 +125,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
