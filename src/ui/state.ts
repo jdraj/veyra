@@ -81,6 +81,8 @@ export interface Session {
   shaperOpen: boolean;
   /** The AI assistant window (F4). */
   aiOpen: boolean;
+  /** The command bar (Ctrl+K). */
+  commandOpen: boolean;
   shaperTab: 'envelope' | 'eq' | 'effects';
   /** An open help dialog. */
   help: 'shortcuts' | 'about' | null;
@@ -125,7 +127,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, commandOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -407,6 +409,14 @@ export async function requestClose(): Promise<void> {
 }
 bridge?.onCloseRequest(() => void requestClose());
 
+/** File > Open recent: reopen a project saved or opened lately (desktop app). */
+export async function openRecentProject(path: string): Promise<void> {
+  if (!bridge || !(await confirmDiscard())) return;
+  const res = await bridge.openRecent(path);
+  if ('error' in res) { toast(res.error, 'error'); return; }
+  loadPicked({ path: res.path, text: res.json });
+}
+
 export async function openProject(): Promise<void> {
   if (!(await confirmDiscard())) return;
   let picked: { path: string | null; text: string } | null = null;
@@ -417,7 +427,10 @@ export async function openProject(): Promise<void> {
     const res = await pickTextFile('.veyra,application/json');
     if (res) picked = { path: null, text: res.text };
   }
-  if (!picked) return;
+  if (picked) loadPicked(picked);
+}
+
+function loadPicked(picked: { path: string | null; text: string }): void {
   try {
     const { project, warnings } = parseProject(picked.text);
     engine?.stop();

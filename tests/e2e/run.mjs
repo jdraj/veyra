@@ -1122,6 +1122,8 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.equal(reqs[1].messages[2].content.length, 2, 'both tool results go back together');
   assert.ok(!reqs.some((r) => r.tools.some((t) => /note|step/.test(t.name))));
   assert.match(await page.getByTestId('ai-messages').textContent(), /tuned the kick down/);
+  assert.ok(await page.getByTestId('ai-messages').getByRole('button', { name: 'Copy message' }).count() >= 2, 'every message can be copied');
+  assert.equal(await page.locator('.ai-msg.assistant').first().evaluate((el) => getComputedStyle(el).userSelect), 'text');
   assert.match(await page.evaluate(() => window.__veyra.history.undoLabel ?? ''), /^AI: /);
   await page.screenshot({ path: 'test-results/ai-assistant.png' });
   await page.getByTestId('ai-undo').click();
@@ -1129,6 +1131,37 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.equal((await pad()).pitch, undefined);
   await page.keyboard.press('F4');
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
+});
+
+await check('command bar (Ctrl+K) finds and runs an action; hover tips show the shortcut; the divider resets', async () => {
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('command-bar').waitFor();
+  await page.getByRole('textbox', { name: 'Command' }).fill('mix');
+  await page.keyboard.press('Enter');
+  await page.getByTestId('command-bar').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.__veyra.session.dock), 'mixer');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Command' }).fill('channel rack');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => window.__veyra.session.dock), 'rack');
+  // Rest on the play button: Veyra's tip shows the shortcut as a key cap.
+  await page.getByRole('button', { name: 'Play', exact: true }).hover();
+  const tip = page.getByTestId('tooltip');
+  await tip.waitFor();
+  assert.equal(await tip.locator('kbd').textContent(), 'Space');
+  await page.mouse.move(5, 500);
+  await tip.waitFor({ state: 'detached' });
+  // Double-click the divider above the rack to reset its height.
+  const grip = await page.getByTestId('dock-resize').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y - 60, { steps: 4 });
+  await page.mouse.up();
+  const dock = () => page.locator('.dock').boundingBox().then((b) => Math.round(b.height));
+  assert.ok((await dock()) > 330, 'dragged taller');
+  await page.getByTestId('dock-resize').dblclick();
+  assert.ok(Math.abs((await dock()) - 300) <= 2, `reset to 300 (${await dock()})`);
 });
 
 await check('export: MP3', async () => {

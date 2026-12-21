@@ -28,6 +28,7 @@ export const AI_MODELS = [
   { id: 'claude-sonnet-5-5', provider: 'anthropic', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
   { id: 'claude-haiku-5-5', provider: 'anthropic', name: 'Claude Haiku 5.5', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
   { id: 'gemini-flash-latest', provider: 'gemini', name: 'Gemini Flash', blurb: 'Fast, has a free tier', input: 0, output: 0, cacheRead: 0 },
+  { id: 'gemini-flash-lite-latest', provider: 'gemini', name: 'Gemini Flash Lite', blurb: 'Lightest, rarely busy', input: 0, output: 0, cacheRead: 0 },
   { id: 'gemini-pro-latest', provider: 'gemini', name: 'Gemini Pro', blurb: 'Google\'s smartest', input: 0, output: 0, cacheRead: 0 },
 ] as const;
 export type AiModel = (typeof AI_MODELS)[number]['id'];
@@ -142,6 +143,8 @@ export async function askAi(text: string, focus: string | null, model: AiModel):
       if (!res.ok) throw new Error(res.error);
       const reply = res.message;
       set({ cost: state.cost + replyCost(model, reply.usage) });
+      const notice = (reply as { notice?: string }).notice;
+      if (notice) toast(notice);
       // Keep the whole reply (thinking included) so the next request continues it exactly.
       conversation.push({ role: 'assistant', content: reply.content as unknown as Anthropic.Beta.BetaContentBlockParam[], ...(reply.raw ? { raw: reply.raw } : {}) });
       const said = reply.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n').trim();

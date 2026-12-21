@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('veyra', {
   saveProject: (json: string, path: string | null, saveAs: boolean, suggestedName: string) =>
     ipcRenderer.invoke('project:save', json, path, saveAs, suggestedName),
   openProject: () => ipcRenderer.invoke('project:open'),
+  recentProjects: () => ipcRenderer.invoke('project:recent'),
+  openRecent: (path: string) => ipcRenderer.invoke('project:openRecent', path),
   setDirty: (dirty: boolean) => ipcRenderer.send('project:dirty', dirty),
   onCloseRequest: (fn: () => void) => {
     const h = () => fn();

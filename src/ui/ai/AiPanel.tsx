@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FloatWindow } from '../components/FloatWindow';
 import { Glyph } from '../components/icons';
 import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
-import { activeKey, kit, setSession, useProject, useSession } from '../state';
+import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
 import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 
@@ -17,6 +17,19 @@ const usable = (model: AiModel, st: AiKeyStatus | null): AiModel => {
   return AI_MODELS.find((m) => st.keys[m.provider])?.id ?? model;
 };
 const soundName = (id: string) => kit?.sounds.get(id)?.name;
+
+/** Put text on the clipboard (with a fallback for pages the clipboard API refuses). */
+function copyText(text: string): void {
+  const fallback = () => {
+    const t = document.createElement('textarea');
+    t.value = text;
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand('copy');
+    t.remove();
+  };
+  (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => toast('Copied'), () => { fallback(); toast('Copied'); });
+}
 const money = (usd: number) => (usd < 0.01 ? 'under 1 cent' : usd < 1 ? `about ${Math.round(usd * 100)} cents` : `about $${usd.toFixed(2)}`);
 
 /**
@@ -92,6 +105,7 @@ export function AiPanel() {
                 <div key={i} className={`ai-msg ${m.role}`}>
                   {m.text}
                   {!!m.changes?.length && <ul className="ai-changes">{m.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
+                  <button className="ai-copy" title="Copy this message" aria-label="Copy message" onClick={() => copyText([m.text, ...(m.changes ?? []).map((c) => `- ${c}`)].join('\n'))}>Copy</button>
                 </div>
               ))}
               {ai.busy && (

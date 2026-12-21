@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session } from 'electron';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +23,22 @@ protocol.registerSchemesAsPrivileged([
 
 let win: BrowserWindow | null = null;
 const autosavePath = () => path.join(app.getPath('userData'), 'autosave.veyra');
+const recentPath = () => path.join(app.getPath('userData'), 'recent.json');
+const RECENT_MAX = 8;
+
+async function readRecent(): Promise<string[]> {
+  try {
+    const list = JSON.parse(await readFile(recentPath(), 'utf8'));
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string').slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+const writeRecent = (list: string[]) => writeFile(recentPath(), JSON.stringify(list.slice(0, RECENT_MAX)), 'utf8');
+async function rememberRecent(file: string): Promise<void> {
+  const list = await readRecent();
+  await writeRecent([file, ...list.filter((x) => x.toLowerCase() !== file.toLowerCase())]);
+}
 let dirty = false;
 let allowClose = false;
 
@@ -46,6 +62,20 @@ function createWindow(): void {
   });
   // Veyra draws its own menu bar (File, Edit, View, Help) inside the window.
   win.removeMenu();
+
+  // Right-click on text you can type in or have selected (the AI chat): Cut, Copy, Paste, Select all.
+  win.webContents.on('context-menu', (_e, params) => {
+    const selected = params.selectionText.trim().length > 0;
+    if (!params.isEditable && !selected) return;
+    const f = params.editFlags;
+    Menu.buildFromTemplate([
+      ...(params.isEditable ? [{ role: 'cut' as const, enabled: f.canCut }] : []),
+      { role: 'copy', enabled: f.canCopy },
+      ...(params.isEditable ? [{ role: 'paste' as const, enabled: f.canPaste }] : []),
+      { type: 'separator' },
+      { role: 'selectAll' },
+    ]).popup({ window: win! });
+  });
 
   // With unsaved changes, the app asks in its own window (Save and quit,
   // Don't save, Cancel) and answers through 'app:quit'.
@@ -85,6 +115,7 @@ app.whenReady().then(() => {
       target = res.filePath;
     }
     await writeFile(target, json, 'utf8');
+    await rememberRecent(target);
     return { path: target };
   });
 
@@ -97,7 +128,24 @@ app.whenReady().then(() => {
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     const p = res.filePaths[0];
-    return { path: p, json: await readFile(p, 'utf8') };
+    const json = await readFile(p, 'utf8');
+    await rememberRecent(p);
+    return { path: p, json };
+  });
+
+  // File > Open recent. Only paths Veyra itself saved or opened can be reopened this way.
+  ipcMain.handle('project:recent', async () => readRecent());
+  ipcMain.handle('project:openRecent', async (_e, target: unknown) => {
+    const list = await readRecent();
+    if (typeof target !== 'string' || !list.includes(target)) return { error: 'That project is not in the recent list.' };
+    try {
+      const json = await readFile(target, 'utf8');
+      await rememberRecent(target);
+      return { path: target, json };
+    } catch {
+      await writeRecent(list.filter((x) => x !== target));
+      return { error: 'That project file is no longer there. It may have been moved or deleted.' };
+    }
   });
 
   ipcMain.handle('file:saveAudio', async (_e, data: ArrayBuffer, suggestedName: string) => {
