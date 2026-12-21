@@ -1,4 +1,5 @@
 import type { SampledParams, SynthParams } from '../project/model';
+import type { EffectType } from '../project/effects';
 
 /**
  * Packs are collections of sounds and ideas: drum kits, synth presets and
@@ -25,6 +26,8 @@ export interface InstrumentPreset {
   instrumentId: string;
   params: SampledParams;
   reverb?: number;
+  /** Insert effects the preset comes with. */
+  effects?: { type: EffectType; params?: Record<string, number> }[];
 }
 
 /**

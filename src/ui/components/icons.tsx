@@ -37,6 +37,9 @@ export const Icon = {
   keys: () => <svg {...P}><rect x="1.5" y="4" width="13" height="8" rx="1" /><path d="M4 4v5M6.5 4v5M9.5 4v5M12 4v5" /></svg>,
   user: () => <svg {...P}><path d="M2 4.5h4.2L7.7 6H14v6.5H2zM8 8v3M6.5 9.5h3" /></svg>,
   mute: () => <svg {...P}><path d="M3 6h2.5L9 3v10L5.5 10H3zM11 6l3 4M14 6l-3 4" /></svg>,
+  pencil: () => <svg {...P}><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5v-3zM9 4l3 3" /></svg>,
+  select: () => <svg {...P}><path d="M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11" /><path d="M6.5 6.5h3v3h-3z" fill="currentColor" stroke="none" /></svg>,
+  shaper: () => <svg {...P}><path d="M2 13 4.5 3 8 8.5h3.5L14 13" /><circle cx="4.5" cy="3" r="1" fill="currentColor" /><circle cx="8" cy="8.5" r="1" fill="currentColor" /></svg>,
   help: () => <svg {...P}><circle cx="8" cy="8" r="6" /><path d="M6.3 6.2a1.8 1.8 0 0 1 3.4.6c0 1.2-1.7 1.4-1.7 2.6M8 11.5v.01" /></svg>,
 };
 

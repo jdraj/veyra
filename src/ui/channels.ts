@@ -1,7 +1,8 @@
 import { createPattern, defaultComp, defaultEq, defaultSampled, defaultSynth, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel, type Project, type SampledParams, type SynthParams } from '../project/model';
 import { findTonal } from '../engine/instruments/tonal';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
-import { STEP_CHARS, type StarterSet, type SynthPreset } from '../packs/types';
+import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset } from '../packs/types';
+import { createEffect, type Effect } from '../project/effects';
 import { activeKey, history, session, setSession, toast, update } from './state';
 
 /**
@@ -26,7 +27,7 @@ function uniqueName(p: Project, base: string): string {
 
 export type NewChannel =
   | { kind: 'synth'; name?: string; params?: SynthParams; presetName?: string; reverb?: number }
-  | { kind: 'sampled'; instrumentId: string; name?: string; params?: SampledParams; presetName?: string; reverb?: number };
+  | { kind: 'sampled'; instrumentId: string; name?: string; params?: SampledParams; presetName?: string; reverb?: number; effects?: Effect[] };
 
 /** Add an instrument channel, select it and return its id. */
 export function addChannel(spec: NewChannel): string | null {
@@ -40,7 +41,7 @@ export function addChannel(spec: NewChannel): string | null {
   update(`Add ${base}`, (p) => {
     const common = {
       id, name: uniqueName(p, base), volume: 0.7, pan: 0, mute: false, solo: false,
-      eq: defaultEq(), comp: defaultComp(), sends: { reverb: spec.reverb ?? 0.12, delay: 0 },
+      eq: defaultEq(), comp: defaultComp(), sends: { reverb: spec.reverb ?? 0.12, delay: 0 }, effects: spec.kind === 'sampled' ? spec.effects ?? [] : [],
     };
     const ch: InstrumentChannel = spec.kind === 'synth'
       ? { ...common, kind: 'synth', synth: { ...(spec.params ?? defaultSynth()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) }
@@ -141,9 +142,10 @@ export function loadSynthPreset(preset: SynthPreset, asNew = false): void {
 }
 
 /** Add a built-in sampled instrument (piano, guitar...) as a new channel. */
-export function addInstrument(instrumentId: string, name?: string, params?: SampledParams, reverb?: number): void {
-  addChannel({ kind: 'sampled', instrumentId, name, params, presetName: name, reverb });
-  toast(`Added ${name ?? findTonal(instrumentId).name}`);
+export function addInstrument(pr: InstrumentPreset): void {
+  const effects = (pr.effects ?? []).map((e) => createEffect(e.type, e.params));
+  addChannel({ kind: 'sampled', instrumentId: pr.instrumentId, name: pr.name, params: pr.params, presetName: pr.name, reverb: pr.reverb, effects });
+  toast(`Added ${pr.name}`);
 }
 
 /** Every built-in synth preset, by id. */
@@ -176,7 +178,7 @@ export function addStarterSet(set: StarterSet): void {
       let ch: InstrumentChannel | null = null;
       const common = (name: string, reverb: number | undefined) => ({
         id: channelId(p, name), name: uniqueName(p, name), volume: 0.7, pan: 0, mute: false, solo: false,
-        eq: defaultEq(), comp: defaultComp(), sends: { reverb: reverb ?? 0.12, delay: 0 },
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: reverb ?? 0.12, delay: 0 }, effects: [],
       });
       if ('synth' in part.sound) {
         const pr = findSynthPreset(part.sound.synth);
@@ -184,7 +186,7 @@ export function addStarterSet(set: StarterSet): void {
       } else {
         const id = part.sound.instrument;
         const pr = INSTRUMENTS.find((x) => x.id === id);
-        if (pr) ch = { ...common(pr.name, pr.reverb), kind: 'sampled', instrumentId: pr.instrumentId, params: { ...pr.params }, presetName: pr.name };
+        if (pr) ch = { ...common(pr.name, pr.reverb), kind: 'sampled', instrumentId: pr.instrumentId, params: { ...pr.params }, presetName: pr.name, effects: (pr.effects ?? []).map((e) => createEffect(e.type, e.params)) };
       }
       if (!ch) continue;
       p.channels.push(ch);

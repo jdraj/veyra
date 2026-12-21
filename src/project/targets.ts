@@ -1,5 +1,6 @@
 import { clampTempo } from '../engine/transport/timing';
-import { defaultSampled, findChannel, type Channel, type Project, type SampledParams, type SynthChannel, type SynthParams } from './model';
+import { EFFECT_SPECS, formatParam, isEffectType, paramFromNorm, paramToNorm, type EffectType } from './effects';
+import { defaultSampled, findChannel, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
 
 /**
  * Every continuous control in Veyra (on-screen knob or hardware knob) points
@@ -48,7 +49,8 @@ const SYNTH_PARAMS: Record<SynthKey, { label: string; map: { to(n: number): numb
   lfoDepth: { label: 'LFO depth', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
 };
 
-const SAMPLED_PARAMS: Record<keyof SampledParams, { label: string; map: { to(n: number): number; from(v: number): number }; fmt(v: number): string }> = {
+type SampledKnob = 'attack' | 'release' | 'tone';
+const SAMPLED_PARAMS: Record<SampledKnob, { label: string; map: { to(n: number): number; from(v: number): number }; fmt(v: number): string }> = {
   attack: { label: 'Attack', map: expMap(0.001, 2), fmt: fmtSec },
   release: { label: 'Release', map: expMap(0.01, 6), fmt: fmtSec },
   tone: { label: 'Tone', map: expMap(300, 20000), fmt: fmtHz },
@@ -186,19 +188,33 @@ export function getTarget(id: string): ControlTarget | undefined {
       },
     };
   }
+  // Insert effect knobs: fx:<channel>.<effect id>.<effect type>.<setting>
+  m = /^fx:([\w-]+)\.([\w-]+)\.(\w+)\.(\w+)$/.exec(id);
+  if (m && isEffectType(m[3])) {
+    const [, chId, fxId, type, key] = m;
+    const sp = EFFECT_SPECS[type as EffectType].params.find((x) => x.key === key);
+    if (!sp) return undefined;
+    const of = (p: Project) => findChannel(p, chId)?.effects.find((e) => e.id === fxId);
+    return {
+      id, label: `${EFFECT_SPECS[type as EffectType].name} ${sp.label.toLowerCase()}`, defaultNorm: paramToNorm(sp, sp.def),
+      get: (p) => { const e = of(p); return e ? paramToNorm(sp, e.params[key]) : 0; },
+      set: (p, n) => { const e = of(p); if (e) e.params[key] = paramFromNorm(sp, n); },
+      format: (p) => { const e = of(p); return e ? formatParam(sp, e.params[key]) : ''; },
+    };
+  }
   m = /^inst:([\w-]+)\.(attack|release|tone)$/.exec(id);
   if (m) {
     const [, chId, key] = m;
-    const def = SAMPLED_PARAMS[key as keyof SampledParams];
+    const def = SAMPLED_PARAMS[key as SampledKnob];
     const of = (p: Project) => {
       const c = findChannel(p, chId);
       return c && c.kind === 'sampled' ? c : undefined;
     };
     return {
-      id, label: `Instrument ${def.label.toLowerCase()}`, defaultNorm: def.map.from(defaultSampled()[key as keyof SampledParams]),
-      get: (p) => { const c = of(p); return c ? def.map.from(c.params[key as keyof SampledParams]) : 0; },
-      set: (p, n) => { const c = of(p); if (c) c.params[key as keyof SampledParams] = def.map.to(n); },
-      format: (p) => { const c = of(p); return c ? def.fmt(c.params[key as keyof SampledParams]) : ''; },
+      id, label: `Instrument ${def.label.toLowerCase()}`, defaultNorm: def.map.from(defaultSampled()[key as SampledKnob]),
+      get: (p) => { const c = of(p); return c ? def.map.from(c.params[key as SampledKnob]) : 0; },
+      set: (p, n) => { const c = of(p); if (c) c.params[key as SampledKnob] = def.map.to(n); },
+      format: (p) => { const c = of(p); return c ? def.fmt(c.params[key as SampledKnob]) : ''; },
     };
   }
   m = /^pattern:([\w-]+)\.swing$/.exec(id);

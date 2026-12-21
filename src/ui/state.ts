@@ -1,3 +1,4 @@
+import { createEffect } from '../project/effects';
 import { useEffect, useSyncExternalStore } from 'react';
 import { Engine, type EngineEvent } from '../engine/engine';
 import { addKit, kitBaseUrl, loadKit, type LoadedKit } from '../engine/samples';
@@ -73,6 +74,9 @@ export interface Session {
    */
   selectedChannel: string;
   pianoOpen: boolean;
+  /** The Sound shaper window (envelope, EQ, effects of the selected channel). */
+  shaperOpen: boolean;
+  shaperTab: 'envelope' | 'eq' | 'effects';
   /** An open help dialog. */
   help: 'shortcuts' | 'about' | null;
   /** The clip selected on the timeline (for Delete, copy, paste, duplicate). */
@@ -107,7 +111,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, help: null, selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -452,5 +456,5 @@ declare global {
   interface Window { __veyra?: unknown }
 }
 if (typeof window !== 'undefined') {
-  window.__veyra = { autosaveNow, checkAutosave, history, midi, setSession, get session() { return session; }, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject };
+  window.__veyra = { autosaveNow, checkAutosave, history, midi, setSession, get session() { return session; }, get engine() { return engine; }, get kit() { return kit; }, setTarget, renderOffline, createDefaultProject, createEffect };
 }

@@ -216,3 +216,40 @@ separately loadable module.
 The Windows menu bar can't match Veyra's dark design, so the native menu is
 removed and Veyra draws File, Edit, View and Help itself. Every entry calls the
 same action as its keyboard shortcut or button.
+
+## 26. Insert effects per channel, built from Web Audio nodes (phase 4.6)
+
+Each channel gets an ordered chain of insert effects between its EQ and its
+pan/compressor, like the effect slots on a mixer insert. The two shared
+effects (reverb and delay sends) stay as they were. Every effect is built from
+standard Web Audio nodes (delays, filters, convolver, wave shaper, LFO
+oscillators), so it works the same live and in exports with no extra code
+or dependencies. Each effect has a dry and a wet path: off, or mix at 0,
+passes the sound through untouched. The chain is only rebuilt when an effect
+is added, removed or moved; turning a knob changes the running effect, so it
+never clicks. Effect knobs are control targets (`fx:<channel>.<id>.<type>.<setting>`),
+so they get undo and MIDI Learn like every other knob. Projects are format
+version 6; older files open with no effects.
+
+## 27. The Sound shaper: graphs on top of the existing settings
+
+Jai asked for FL Studio's floating window where you drag a graph to shape a
+sound. The Sound shaper edits the same values as the knobs (the synth's
+ADSR, the mixer EQ), so the graph and the knobs always agree. New settings
+it needed: decay and sustain for the built-in instruments, adjustable EQ
+band frequencies and mid width, and for each drum sound an envelope (attack,
+hold, decay), tuning and its own EQ. The drum EQ runs per hit, so boosting
+the kick's low end doesn't touch the snare. The curves are drawn with the
+same maths the engine uses (the EQ curve uses the Web Audio filter formulas;
+the envelopes use the engine's time constants), so what you see is what you
+hear.
+
+## 28. Piano roll clipboard
+
+Copied notes keep their positions relative to the first note and go to a
+clipboard that outlives the window, so they can be pasted into another
+channel or pattern. A paste lands straight after the copied group (repeat
+pastes continue after the last one, and wrap to the start of the pattern),
+and the pasted notes become the selection, so the group can be dragged where
+it is wanted. Box select is Ctrl-drag (or the Select tool), because a plain
+click on empty space adds a note.

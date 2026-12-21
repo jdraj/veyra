@@ -1,5 +1,6 @@
 import { PPQ, type Snap, type TimeSignature } from '../engine/transport/timing';
 import type { ScaleId } from './scales';
+import type { Effect } from './effects';
 
 /**
  * The project model: one plain, serialisable description of the whole song.
@@ -8,7 +9,7 @@ import type { ScaleId } from './scales';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 5;
+export const PROJECT_VERSION = 6;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -27,12 +28,18 @@ export interface SynthParams {
   lfoDepth: number;
 }
 
-/** Three-band EQ. Gains in dB (-12..+12); the middle band's centre is adjustable. */
+/**
+ * Three-band EQ. Gains in dB (-12..+12). Every band's frequency can be moved
+ * (the Sound shaper's EQ graph drags them); the mixer knobs set the gains.
+ */
 export interface EqSettings {
-  low: number; // shelf at 120 Hz
-  mid: number; // bell at midFreq
+  low: number; // low shelf
+  lowFreq: number; // Hz, 30..500 (default 120)
+  mid: number; // bell
   midFreq: number; // Hz, 200..5000
-  high: number; // shelf at 8 kHz
+  midQ: number; // bell width, 0.3..8 (higher = narrower)
+  high: number; // high shelf
+  highFreq: number; // Hz, 2000..16000 (default 8000)
 }
 
 export interface CompSettings {
@@ -52,6 +59,8 @@ export interface ChannelBase {
   comp: CompSettings;
   /** Post-fader send levels to the shared reverb and delay, 0..1. */
   sends: { reverb: number; delay: number };
+  /** Insert effects, in order (version 6). */
+  effects: Effect[];
 }
 
 export const DELAY_DIVISIONS = ['1/4', '1/8', '1/8d', '1/8t', '1/16', '1/4d'] as const;
@@ -75,7 +84,7 @@ export function delayTicks(d: DelayDivision): number {
 }
 
 export function defaultEq(): EqSettings {
-  return { low: 0, mid: 0, midFreq: 1000, high: 0 };
+  return { low: 0, lowFreq: 120, mid: 0, midFreq: 1000, midQ: 0.9, high: 0, highFreq: 8000 };
 }
 export function defaultComp(): CompSettings {
   return { on: false, threshold: -18, ratio: 4 };
@@ -84,10 +93,25 @@ export function defaultFx(): FxSettings {
   return { reverb: { decay: 1.8 }, delay: { division: '1/8d', feedback: 0.35, tone: 4000 } };
 }
 
+/** Shaping one drum sound: fade in, hold, then fade out (cut a long 808 short, tighten a kick). */
+export interface PadEnvelope {
+  attack: number; // seconds, 0..0.5
+  hold: number; // seconds, 0..4
+  decay: number; // seconds, 0.005..4
+}
+
 export interface DrumPad {
   soundId: string;
   gain: number; // 0..1 pad level
+  /** Tuning in semitones, -24..24 (missing = 0). */
+  pitch?: number;
+  /** Missing = the sample plays as recorded. */
+  env?: PadEnvelope;
+  /** This sound's own EQ (missing = flat), e.g. more low end on just the kick. */
+  eq?: EqSettings;
 }
+
+export const PAD_ENV_DEFAULT: PadEnvelope = { attack: 0, hold: 0.25, decay: 0.4 };
 
 export interface DrumChannel extends ChannelBase {
   kind: 'drums';
@@ -106,6 +130,9 @@ export interface SampledParams {
   attack: number; // seconds
   release: number; // seconds
   tone: number; // low-pass Hz, 500..18000
+  /** After the attack, fall to `sustain` (0..1) over `decay` seconds. Missing = no fall. */
+  decay?: number;
+  sustain?: number;
 }
 
 /** An instrument played from recorded (here: synthesised) notes, like a piano or guitar. */
@@ -295,13 +322,13 @@ export function createDefaultProject(): Project {
       {
         id: 'drums', name: 'Drums', kind: 'drums', kitId: STARTER_KIT_ID,
         volume: 0.8, pan: 0, mute: false, solo: false,
-        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0, delay: 0 },
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0, delay: 0 }, effects: [],
         pads: STARTER_PAD_ORDER.map((soundId) => ({ soundId, gain: 0.9 })),
       },
       {
         id: 'synth', name: 'Synth', kind: 'synth',
         volume: 0.7, pan: 0, mute: false, solo: false,
-        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0.15, delay: 0 },
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: 0.15, delay: 0 }, effects: [],
         synth: defaultSynth(),
       },
     ],

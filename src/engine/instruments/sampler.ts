@@ -3,9 +3,18 @@
  * buffer source started at an exact audio time, so pads can overlap and
  * sequenced hits land on the sample.
  */
+import type { EqSettings, PadEnvelope } from '../../project/model';
+import { hold } from './synth';
+
 export interface PadSettings {
   buffer: AudioBuffer | null;
   gain: number;
+  /** Tuning in semitones. */
+  pitch?: number;
+  /** Fade in, hold, fade out; missing = play the whole sample. */
+  env?: PadEnvelope;
+  /** This sound's own EQ. */
+  eq?: EqSettings;
   /** Pads in the same choke group cut each other off (closed hat stops open hat). */
   chokeGroup?: number;
 }
@@ -18,6 +27,26 @@ export interface PitchedHit {
   pitch: number;
   /** When the note ends; the sound is faded out there. */
   end: number;
+}
+
+/** A pad's decay falls by this many time constants (about -43 dB), the same curve the Sound shaper draws. */
+export const PAD_DECAY_TC = 5;
+
+function padEq(ctx: BaseAudioContext, src: AudioNode, eq: EqSettings): AudioNode {
+  const low = ctx.createBiquadFilter();
+  low.type = 'lowshelf';
+  low.frequency.value = eq.lowFreq;
+  low.gain.value = eq.low;
+  const mid = ctx.createBiquadFilter();
+  mid.type = 'peaking';
+  mid.frequency.value = eq.midFreq;
+  mid.Q.value = eq.midQ;
+  mid.gain.value = eq.mid;
+  const high = ctx.createBiquadFilter();
+  high.type = 'highshelf';
+  high.frequency.value = eq.highFreq;
+  high.gain.value = eq.high;
+  return src.connect(low).connect(mid).connect(high);
 }
 
 export class DrumSampler {
@@ -51,20 +80,38 @@ export class DrumSampler {
     src.buffer = settings.buffer;
     const amp = this.ctx.createGain();
     // A gentle curve: soft hits are quieter but never vanish.
-    amp.gain.value = settings.gain * Math.pow(Math.min(1, Math.max(0, velocity)), 1.5);
-    src.connect(amp).connect(this.output);
+    const peak = settings.gain * Math.pow(Math.min(1, Math.max(0, velocity)), 1.5);
+    amp.gain.value = peak;
+    let head: AudioNode = src;
+    const eq = settings.eq;
+    if (eq && (eq.low !== 0 || eq.mid !== 0 || eq.high !== 0)) {
+      head = padEq(this.ctx, src, eq);
+    }
+    head.connect(amp).connect(this.output);
     src.start(t);
-    let end = t + settings.buffer.duration;
-    if (pitched) {
-      const rate = Math.pow(2, (pitched.pitch - 60) / 12);
-      src.playbackRate.value = rate;
-      end = t + settings.buffer.duration / rate;
-      if (pitched.end < end) {
-        amp.gain.setValueAtTime(amp.gain.value, Math.max(t, pitched.end));
-        amp.gain.setTargetAtTime(0, Math.max(t, pitched.end), 0.012);
-        src.stop(Math.max(t, pitched.end) + 0.08);
-        end = pitched.end + 0.08;
+    const rate = Math.pow(2, ((settings.pitch ?? 0) + (pitched ? pitched.pitch - 60 : 0)) / 12);
+    src.playbackRate.value = rate;
+    let end = t + settings.buffer.duration / rate;
+    const env = settings.env;
+    if (env) {
+      if (env.attack > 0.0005) {
+        amp.gain.setValueAtTime(0, t);
+        amp.gain.linearRampToValueAtTime(peak, t + env.attack);
+      } else amp.gain.setValueAtTime(peak, t);
+      const fall = t + env.attack + env.hold;
+      amp.gain.setValueAtTime(peak, fall);
+      amp.gain.setTargetAtTime(0, fall, env.decay / PAD_DECAY_TC);
+      if (fall + env.decay < end) {
+        end = fall + env.decay;
+        src.stop(end);
       }
+    }
+    if (pitched && pitched.end < end) {
+      const at = Math.max(t, pitched.end);
+      hold(amp.gain, at);
+      amp.gain.setTargetAtTime(0, at, 0.012);
+      src.stop(at + 0.08);
+      end = at + 0.08;
     }
     const voice: Voice = { src, amp, pad, end, pitched: !!pitched };
     this.voices.push(voice);

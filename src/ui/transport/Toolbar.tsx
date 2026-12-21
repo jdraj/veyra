@@ -95,6 +95,16 @@ export function Toolbar() {
       </div>
 
       <PianoRollButton />
+      <button
+        className={`btn icon-only${session.shaperOpen ? ' on' : ''}`}
+        title="Sound shaper (F8): envelope, EQ and effects for the selected channel"
+        aria-label="Sound shaper"
+        aria-pressed={session.shaperOpen}
+        onClick={() => setSession({ shaperOpen: !session.shaperOpen })}
+        data-testid="shaper-button"
+      >
+        <Glyph name="shaper" size={15} />
+      </button>
 
       <div className="spacer" />
 

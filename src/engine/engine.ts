@@ -8,7 +8,7 @@ import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
 import { PatternSource, type DrumHit, type PlayMode, type SynthNote } from './sequencer/patterns';
 import { MidiClockSource } from './transport/midiClock';
-import { secondsPerTick } from './transport/timing';
+import { PPQ, secondsPerTick } from './transport/timing';
 import type { SampledParams, SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
 import { defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, type Channel, type Project } from '../project/model';
@@ -115,10 +115,11 @@ export class Engine {
       strip.setEq(ch.eq);
       strip.setComp(ch.comp);
       strip.setSends(ch.sends.reverb, ch.sends.delay);
+      strip.setEffects(ch.effects, secondsPerTick(p.tempo) * PPQ);
       if (ch.kind === 'drums') {
         ch.pads.forEach((pad, i) => {
           const s = this.kit.sounds.get(pad.soundId);
-          this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId] };
+          this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId], pitch: pad.pitch ?? 0, env: pad.env, eq: pad.eq };
         });
       } else {
         const inst = this.instruments.get(ch.id);
@@ -379,6 +380,23 @@ export class Engine {
     const channels: Record<string, number> = {};
     for (const [id, strip] of this.strips) channels[id] = strip.readPeak();
     return { master: this.master.readPeak(), channels };
+  }
+
+  /** A channel's spectrum (dB per bin, bins from 0 Hz to half the sample rate). False if there is no such channel. */
+  spectrum(channelId: string, out: Float32Array<ArrayBuffer>): boolean {
+    const strip = this.strips.get(channelId);
+    if (!strip) return false;
+    strip.readSpectrum(out);
+    return true;
+  }
+
+  get spectrumBins(): number {
+    return this.master.spectrumBins;
+  }
+
+  /** The sample loaded on a drum pad (to draw its waveform). */
+  padBuffer(pad: number): AudioBuffer | null {
+    return this.drums.pads[pad]?.buffer ?? null;
   }
 
   /** dB of gain reduction from each channel's compressor right now (0 when off). */

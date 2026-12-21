@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { PatternSource } from '../../src/engine/sequencer/patterns';
 import type { SchedEvent } from '../../src/engine/scheduler/scheduler';
 import { parseProject, serializeProject } from '../../src/project/serialize';
-import { defaultSampled, padNoteKey, type SampledChannel } from '../../src/project/model';
+import { defaultEq, defaultSampled, padNoteKey, type SampledChannel } from '../../src/project/model';
 import { getTarget } from '../../src/project/targets';
 import { findTonal, nearestRoot, noteHz, pluckedString, ROOT_SPACING, TONAL_INSTRUMENTS } from '../../src/engine/instruments/tonal';
 import { encodeMp3 } from '../../src/engine/render/mp3';
 import { STARTER_SETS } from '../../src/packs/sets';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, MORE_BEATS, STARTER_BEATS, STARTER_SYNTHS } from '../../src/packs/builtin';
-import { createDefaultProject, createPattern, PPQ, STARTER_PAD_ORDER } from './helpers';
+import { createDefaultProject, createPattern, PPQ, STARTER_PAD_ORDER, PROJECT_VERSION } from './helpers';
 
 const piano = (id = 'piano'): SampledChannel => ({
   id, name: 'Piano', kind: 'sampled', instrumentId: 'piano', params: defaultSampled(),
   volume: 0.7, pan: 0, mute: false, solo: false,
-  eq: { low: 0, mid: 0, midFreq: 1000, high: 0 }, comp: { on: false, threshold: -18, ratio: 4 }, sends: { reverb: 0.1, delay: 0 },
+  eq: defaultEq(), comp: { on: false, threshold: -18, ratio: 4 }, sends: { reverb: 0.1, delay: 0 }, effects: [],
 });
 
 const noteEvents = (src: PatternSource, from: number, to: number) => {
@@ -52,7 +52,7 @@ describe('several instrument channels', () => {
     p.patterns[0].notes = [{ id: 'a', pitch: 60, start: 0, length: 240, velocity: 90 }];
     const { project, warnings } = parseProject(JSON.stringify(p));
     expect(warnings).toEqual([]);
-    expect(project.version).toBe(5);
+    expect(project.version).toBe(PROJECT_VERSION);
     expect(project.patterns[0].notes.synth.map((n) => n.id)).toEqual(['a']);
     expect(project.tracks.every((t) => !t.mute && !t.solo)).toBe(true);
   });
@@ -118,6 +118,16 @@ describe('built-in instruments', () => {
       const d = pluckedString(note, 44100, 44100, { brightness: 0.7, sustain: 3, pickPos: 0.18, seed: 1 });
       const cents = 1200 * Math.log2(estimateHz(d, 44100, noteHz(note)) / noteHz(note));
       expect(Math.abs(cents)).toBeLessThan(3);
+    }
+  });
+
+  it('the lead guitar is in tune before its vibrato starts (within 5 cents)', () => {
+    const lead = findTonal('guitar-lead');
+    expect(lead.id).toBe('guitar-lead');
+    for (const note of [52, 64, 76]) {
+      const d = lead.render(note, 44100);
+      const cents = 1200 * Math.log2(estimateHz(d, 44100, noteHz(note)) / noteHz(note));
+      expect(Math.abs(cents)).toBeLessThan(5);
     }
   });
 

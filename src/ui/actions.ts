@@ -1,4 +1,4 @@
-import { allNotes, clipLength, createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
+import { allNotes, clipLength, createPattern, currentPattern, newId, padNoteKey, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
@@ -93,6 +93,26 @@ export function addNote(note: Omit<Note, 'id'>, mergeKey?: string): string {
     (x.notes[key] ??= []).push({ ...note, id, pitch: fitPitch(p, note.pitch), length: Math.max(1, Math.min(note.length, len - note.start)) });
   }, { mergeKey });
   return id;
+}
+
+/**
+ * Add several notes to the active channel as one undo step (pasting).
+ * Notes that would start outside the pattern are skipped. Returns the new ids.
+ */
+export function addNotes(notes: Omit<Note, 'id'>[], label = 'Paste notes'): string[] {
+  const ids: string[] = [];
+  update(label, (p) => {
+    const x = currentPattern(p);
+    const len = patternTicks(x);
+    const key = activeKey(p);
+    for (const note of notes) {
+      if (note.start < 0 || note.start >= len) continue;
+      const id = newId('note');
+      ids.push(id);
+      (x.notes[key] ??= []).push({ ...note, id, pitch: Math.max(0, Math.min(127, note.pitch)), length: Math.max(1, Math.min(note.length, len - note.start)) });
+    }
+  });
+  return ids;
 }
 
 /** Change several notes at once (moving or resizing a selection) as one undo step. */
@@ -418,6 +438,7 @@ export function openPadMenu(e: React.MouseEvent, pad: number): void {
   const d = history.get().channels.find((c): c is DrumChannel => c.kind === 'drums');
   const current = d?.pads[pad]?.soundId;
   openMenu(e.clientX, e.clientY, [
+    { label: 'Shape this sound (envelope, tune, EQ)...', action: () => { setSession({ selectedChannel: padNoteKey(pad), shaperOpen: true, shaperTab: 'envelope' }); } },
     { label: 'Load sample from file...', action: () => { void pickAudioFiles(AUDIO_ACCEPT, false).then((f) => importSamples(f, pad)); } },
     ...(current !== STARTER_PAD_ORDER[pad] ? [{ label: 'Reset to starter sound', action: () => resetPadSound(pad) }] : []),
   ], `Pad ${pad + 1}`);

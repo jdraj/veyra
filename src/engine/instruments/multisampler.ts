@@ -146,6 +146,9 @@ export class MultiSampler {
     const attack = Math.max(0.001, this.params.attack);
     amp.gain.setValueAtTime(0, t);
     amp.gain.linearRampToValueAtTime(peak, t + attack);
+    // Optional decay to a sustain level (the Sound shaper's envelope).
+    const sustain = this.params.sustain ?? 1;
+    if (sustain < 0.999) amp.gain.setTargetAtTime(peak * sustain, t + attack, Math.max(0.005, this.params.decay ?? 1) / 4);
     src.connect(filter).connect(amp).connect(this.output);
     src.start(t);
     const voice: Voice = { note, src, filter, amp, rate, releasedAt: null, scheduled };

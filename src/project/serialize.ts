@@ -1,6 +1,7 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { padOfKey, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
+import { padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
 import { isScaleId } from './scales';
+import { parseEffects } from './effects';
 
 /**
  * Saving and opening `.veyra` project files. Files carry a format version so
@@ -99,6 +100,9 @@ export function parseProject(text: string): ParseResult {
       mid: num(c.eq?.mid, def.eq.mid, -12, 12, `${def.name} EQ mid`),
       midFreq: num(c.eq?.midFreq, def.eq.midFreq, 200, 5000, `${def.name} EQ mid frequency`),
       high: num(c.eq?.high, def.eq.high, -12, 12, `${def.name} EQ high`),
+      lowFreq: num(c.eq?.lowFreq, 120, 30, 500, `${def.name} EQ low frequency`),
+      midQ: num(c.eq?.midQ, 0.9, 0.3, 8, `${def.name} EQ mid width`),
+      highFreq: num(c.eq?.highFreq, 8000, 2000, 16000, `${def.name} EQ high frequency`),
     },
     comp: {
       on: bool(c.comp?.on, def.comp.on),
@@ -110,7 +114,20 @@ export function parseProject(text: string): ParseResult {
       reverb: num(c.sends?.reverb, c.sends ? def.sends.reverb : 0, 0, 1, `${def.name} reverb send`),
       delay: num(c.sends?.delay, def.sends.delay, 0, 1, `${def.name} delay send`),
     },
+    effects: parseEffects(c.effects),
   });
+  const parseEq = (e: any, what: string): EqSettings => {
+    const d = defaultEq();
+    return {
+      low: num(e?.low, d.low, -12, 12, `${what} EQ low`),
+      lowFreq: num(e?.lowFreq, d.lowFreq, 30, 500, `${what} EQ low frequency`),
+      mid: num(e?.mid, d.mid, -12, 12, `${what} EQ mid`),
+      midFreq: num(e?.midFreq, d.midFreq, 200, 5000, `${what} EQ mid frequency`),
+      midQ: num(e?.midQ, d.midQ, 0.3, 8, `${what} EQ mid width`),
+      high: num(e?.high, d.high, -12, 12, `${what} EQ high`),
+      highFreq: num(e?.highFreq, d.highFreq, 2000, 16000, `${what} EQ high frequency`),
+    };
+  };
 
   // The drum channel: always exactly one.
   const drumsDef = base.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
@@ -119,10 +136,20 @@ export function parseProject(text: string): ParseResult {
   else {
     const pads = drumsDef.pads.map((pd, i) => {
       const rp = Array.isArray(rd.pads) ? rd.pads[i] : undefined;
-      return {
+      const pad: DrumPad = {
         soundId: typeof rp?.soundId === 'string' ? rp.soundId : pd.soundId,
         gain: num(rp?.gain, pd.gain, 0, 1, `Pad ${i + 1} level`),
       };
+      if (rp?.pitch !== undefined) pad.pitch = num(rp.pitch, 0, -24, 24, `Pad ${i + 1} tuning`);
+      if (rp?.env && typeof rp.env === 'object') {
+        pad.env = {
+          attack: num(rp.env.attack, PAD_ENV_DEFAULT.attack, 0, 0.5, `Pad ${i + 1} attack`),
+          hold: num(rp.env.hold, PAD_ENV_DEFAULT.hold, 0, 4, `Pad ${i + 1} hold`),
+          decay: num(rp.env.decay, PAD_ENV_DEFAULT.decay, 0.005, 4, `Pad ${i + 1} decay`),
+        };
+      }
+      if (rp?.eq && typeof rp.eq === 'object') pad.eq = parseEq(rp.eq, `Pad ${i + 1}`);
+      return pad;
     });
     p.channels.push({ ...drumsDef, ...common(rd, drumsDef), kitId: typeof rd.kitId === 'string' ? rd.kitId : drumsDef.kitId, pads });
   }
@@ -169,6 +196,8 @@ export function parseProject(text: string): ParseResult {
           tone: num(c.params?.tone, d.tone, 300, 20000, 'Instrument tone'),
         },
       };
+      if (c.params?.decay !== undefined) ch.params.decay = num(c.params.decay, 1, 0.01, 10, 'Instrument decay');
+      if (c.params?.sustain !== undefined) ch.params.sustain = num(c.params.sustain, 1, 0, 1, 'Instrument sustain');
       if (presetName) ch.presetName = presetName;
       p.channels.push(ch);
     }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { BeatSet, InstrumentPreset, StarterSet, SynthPreset } from '../../packs/types';
+import type { FxPreset } from '../../packs/effects';
 import { Glyph, type IconName } from './icons';
 
 /**
@@ -15,7 +16,8 @@ export type DragPayload =
   | { kind: 'synth-preset'; preset: SynthPreset }
   | { kind: 'instrument'; preset: InstrumentPreset }
   | { kind: 'beat'; beat: BeatSet }
-  | { kind: 'set'; set: StarterSet };
+  | { kind: 'set'; set: StarterSet }
+  | { kind: 'fx-preset'; preset: FxPreset };
 
 interface Target {
   accepts: (p: DragPayload) => boolean;

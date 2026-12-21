@@ -3,14 +3,19 @@ import { noteName } from '../../midi/messages';
 import { currentPattern, notesOf, patternTicks, type Note, type Project } from '../../project/model';
 import { inScale, ROOT_NAMES, SCALES, type ScaleId } from '../../project/scales';
 import { PPQ, ticksPerBar, ticksPerBeat } from '../../engine/transport/timing';
-import { addNote, clearNotes, deleteNotes, fitPitch, patchNotes, quantizePatternNotes, selectPattern, setKey } from '../actions';
+import { addNote, addNotes, clearNotes, deleteNotes, fitPitch, patchNotes, quantizePatternNotes, selectPattern, setKey } from '../actions';
 import { useFrame } from '../components/useFrame';
-import { engine, history, noteOffLive, noteOnLive, setSession, useActiveKey, useProject, useSession } from '../state';
+import { engine, history, noteOffLive, noteOnLive, setSession, toast, useActiveKey, useProject, useSession } from '../state';
+import { copyNotes, pasteStart, placeClip, type NoteClip } from '../../project/noteClipboard';
+import { Glyph } from '../components/icons';
 
 /**
  * The piano roll: the synth notes of the selected pattern.
  * Click empty space to add a note (then drag to place it), drag a note to
  * move it, drag its right edge to resize, right-click to delete.
+ * Ctrl-drag (or the Select tool) draws a box to select several notes;
+ * Ctrl+C / Ctrl+V copy and paste them, and pasted notes stay selected so
+ * the group can be dragged straight away.
  * Rows in the song's scale are lighter; "Snap to scale" keeps notes in key.
  */
 
@@ -35,9 +40,13 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 
 type Drag =
   | { kind: 'move'; x0: number; y0: number; key: string; origin: Map<string, { start: number; pitch: number }>; lastPreview: number }
-  | { kind: 'resize'; x0: number; key: string; origin: Map<string, number> };
+  | { kind: 'resize'; x0: number; key: string; origin: Map<string, number> }
+  | { kind: 'box'; x0: number; y0: number; base: Set<string>; moved: boolean };
 
 let gestureId = 0;
+/** The note clipboard outlives the window, so notes can be pasted into another channel or pattern. */
+let clipboard: NoteClip | null = null;
+let lastPasteAt: number | null = null;
 
 export function PianoRoll() {
   const project = useProject();
@@ -56,6 +65,9 @@ export function PianoRoll() {
   const playhead = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [hoverPitch, setHoverPitch] = useState<number | null>(null);
+  const [tool, setTool] = useState<'draw' | 'select'>('draw');
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [hasClip, setHasClip] = useState(clipboard !== null);
   const lastLength = useRef(PPQ / 2);
   const drag = useRef<Drag | null>(null);
   const keyDown = useRef<number | null>(null);
@@ -120,6 +132,13 @@ export function PianoRoll() {
     const key = `roll-${++gestureId}`;
     let hit = noteAt(pt.x, pt.y);
     let sel = selected;
+    if (!hit && (tool === 'select' || e.ctrlKey || e.metaKey || e.shiftKey)) {
+      // Box select: Shift or Ctrl adds to what is already selected.
+      const base = e.shiftKey || e.ctrlKey || e.metaKey ? new Set(selected) : new Set<string>();
+      drag.current = { kind: 'box', x0: pt.x, y0: pt.y, base, moved: false };
+      setSelected(base);
+      return;
+    }
     if (!hit) {
       const start = snap(pt.tick);
       const id = addNote({ pitch: pt.pitch, start, length: Math.min(lastLength.current, len - start), velocity: 100 }, key);
@@ -149,11 +168,23 @@ export function PianoRoll() {
     const pt = pointAt(e);
     const over = noteAt(pt.x, pt.y);
     const el = gridCanvas.current!;
-    el.style.cursor = over && pt.x >= (over.start + over.length) * pxPerTick - EDGE ? 'ew-resize' : over ? 'grab' : 'crosshair';
+    el.style.cursor = drag.current?.kind === 'box' ? 'crosshair' : !over && tool === 'select' ? 'default' : over && pt.x >= (over.start + over.length) * pxPerTick - EDGE ? 'ew-resize' : over ? 'grab' : 'crosshair';
     const pitch = pt.pitch >= LOW && pt.pitch <= HIGH ? pt.pitch : null;
     if (pitch !== hoverPitch) setHoverPitch(pitch);
     const d = drag.current;
     if (!d) return;
+    if (d.kind === 'box') {
+      const x = Math.max(0, Math.min(width, pt.x)), y = Math.max(0, Math.min(height, pt.y));
+      const r = { x: Math.min(d.x0, x), y: Math.min(d.y0, y), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
+      if (!d.moved && r.w < 3 && r.h < 3) return;
+      d.moved = true;
+      setBox(r);
+      const t0 = r.x / pxPerTick, t1 = (r.x + r.w) / pxPerTick;
+      const pTop = HIGH - Math.floor(r.y / ROW_H), pBottom = HIGH - Math.floor((r.y + r.h) / ROW_H);
+      const inside = notesNow.filter((n) => n.start < t1 && n.start + n.length > t0 && n.pitch <= pTop && n.pitch >= pBottom);
+      setSelected(new Set([...d.base, ...inside.map((n) => n.id)]));
+      return;
+    }
     if (d.kind === 'resize') {
       const dt = snapDelta((pt.x - d.x0) / pxPerTick);
       const min = grid > 0 ? grid : 30;
@@ -180,6 +211,7 @@ export function PianoRoll() {
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
+    setBox(null);
     if (d?.kind === 'move' && d.origin.size === 1) {
       const n = curNotes().find((x) => d.origin.has(x.id));
       if (n) lastLength.current = n.length;
@@ -206,8 +238,44 @@ export function PianoRoll() {
     patchNotes(notes.map((n) => ({ id: n.id, velocity: n.velocity + dv })), 'Change velocity', `vel-${ids.join(',')}`);
   };
 
+  const copy = (cut = false): boolean => {
+    const notes = notesNow.filter((n) => selected.has(n.id));
+    const clip = copyNotes(notes, grid);
+    if (!clip) return false;
+    clipboard = clip;
+    lastPasteAt = null;
+    setHasClip(true);
+    if (cut) deleteNotes(notes.map((n) => n.id));
+    toast(`${cut ? 'Cut' : 'Copied'} ${notes.length} note${notes.length === 1 ? '' : 's'}`);
+    return true;
+  };
+  /** Paste after the copied group (or the last paste); the pasted notes stay selected for dragging. */
+  const paste = () => {
+    if (!clipboard) return;
+    const at = pasteStart(clipboard, lastPasteAt, len);
+    const ids = addNotes(placeClip(clipboard, at), clipboard.notes.length > 1 ? 'Paste notes' : 'Paste note');
+    lastPasteAt = at;
+    setSelected(new Set(ids));
+    // Bring the pasted group into view.
+    const el = scroller.current;
+    const x = at * pxPerTick;
+    if (el && (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - KEYS_W - 40)) el.scrollLeft = Math.max(0, x - 40);
+    el?.focus();
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     const ids = [...selected];
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && (k === 'c' || k === 'x' || k === 'v' || k === 'd')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (k === 'c') copy();
+      else if (k === 'x') copy(true);
+      else if (k === 'v') paste();
+      else if (copy()) paste(); // Ctrl+D: duplicate the selection after itself
+      return;
+    }
     if ((e.key === 'Delete' || e.key === 'Backspace') && ids.length) {
       e.preventDefault();
       deleteNotes(ids);
@@ -273,12 +341,25 @@ export function PianoRoll() {
             {GRID_OPTIONS.map((g) => <option key={g.label} value={g.ticks}>{g.label}</option>)}
           </select>
         </div>
+        <div className="seg tool-seg" role="group" aria-label="Tool">
+          <button className={tool === 'draw' ? 'on' : ''} aria-pressed={tool === 'draw'} onClick={() => setTool('draw')} title="Draw: click to add notes (Ctrl-drag still draws a selection box)">
+            <Glyph name="pencil" size={12} /> Draw
+          </button>
+          <button className={tool === 'select' ? 'on' : ''} aria-pressed={tool === 'select'} onClick={() => setTool('select')} title="Select: drag a box around notes">
+            <Glyph name="select" size={12} /> Select
+          </button>
+        </div>
+        <button className="btn small" onClick={() => { copy(); scroller.current?.focus(); }} disabled={!selected.size} title="Copy the selected notes (Ctrl+C)">Copy</button>
+        <button className="btn small" onClick={paste} disabled={!hasClip} title="Paste after the copied notes; they stay selected so you can drag them (Ctrl+V)">Paste</button>
+        <div className="sep" />
         <button className="btn small" onClick={quantizePatternNotes} title="Snap every note in this pattern to the grid">Quantize</button>
         <button className="btn small" onClick={clearNotes} title="Remove this channel's notes in this pattern" disabled={!notesNow.length}>Clear notes</button>
         <span className="hint-right">
           {session.playMode === 'song'
             ? 'Song mode: switch to Pattern to loop and record this pattern'
-            : 'Click to add, drag to move, drag the end to resize, right-click to delete. Alt + scroll: velocity'}
+            : tool === 'select'
+              ? 'Drag a box to select, drag a selected note to move the group. Ctrl+C / Ctrl+V: copy and paste'
+              : 'Click to add, drag to move, right-click to delete. Ctrl-drag: box select. Ctrl+C / V: copy, paste'}
         </span>
       </div>
       <div className="roll-scroll" ref={scroller} tabIndex={0} onKeyDown={onKey} data-testid="piano-roll">
@@ -304,6 +385,7 @@ export function PianoRoll() {
               onWheel={onWheel}
               data-testid="piano-grid"
             />
+            {box && <div className="roll-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
             <div className="roll-playhead" ref={playhead} />
           </div>
         </div>

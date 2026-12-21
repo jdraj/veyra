@@ -1,7 +1,7 @@
 {
   "name": "veyra",
   "productName": "Veyra",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Veyra - Music Production Studio. Flow of Sound.",
   "private": true,
   "main": "dist-electron/main.js",
