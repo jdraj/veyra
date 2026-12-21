@@ -10,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -23,7 +23,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build:web
       - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-screenshots
@@ -35,8 +35,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -49,14 +49,14 @@ jobs:
           base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
           npm version "$base.${{ github.run_number }}" --no-git-tag-version
       - name: Build installer
-        if: github.ref != 'refs/heads/main' || github.event_name != 'push'
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
         run: npm run dist:win
-      # Pushes to main publish a GitHub Release; installed Veyra apps find it
+      # Pushes to main (or "Run workflow" on main) publish a GitHub Release; installed Veyra apps find it
       # through "Check for updates". The release is created as a draft first so
       # the installer and its update files (latest.yml, blockmap) all upload to
       # one release, then it is published in one step.
       - name: Create draft release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
@@ -64,12 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and upload release files
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: npm run release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
@@ -77,7 +77,7 @@ jobs:
           gh release edit "v$v" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Veyra-Windows-installer
           path: release/*.exe
