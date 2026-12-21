@@ -51,6 +51,8 @@ function padEq(ctx: BaseAudioContext, src: AudioNode, eq: EqSettings): AudioNode
 
 export class DrumSampler {
   pads: PadSettings[] = Array.from({ length: 16 }, () => ({ buffer: null, gain: 0.9 }));
+  /** Where each pad's hits go, when it has its own effects (otherwise the shared output). */
+  padOutputs: (AudioNode | undefined)[] = [];
   private voices: Voice[] = [];
 
   constructor(private readonly ctx: BaseAudioContext, private readonly output: AudioNode) {}
@@ -87,7 +89,7 @@ export class DrumSampler {
     if (eq && (eq.low !== 0 || eq.mid !== 0 || eq.high !== 0)) {
       head = padEq(this.ctx, src, eq);
     }
-    head.connect(amp).connect(this.output);
+    head.connect(amp).connect(this.padOutputs[pad] ?? this.output);
     src.start(t);
     const rate = Math.pow(2, ((settings.pitch ?? 0) + (pitched ? pitched.pitch - 60 : 0)) / 12);
     src.playbackRate.value = rate;

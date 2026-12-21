@@ -1,5 +1,6 @@
 import { findChannel, padOfKey } from '../../project/model';
-import { eqOf, ownerChannelId, resetEq, setShape, shapeOf } from '../shaping';
+import { useState } from 'react';
+import { effectsOf, eqOf, ownerChannelId, resetEq, setShape, shapeOf } from '../shaping';
 import { engine, session, setSession, useActiveKey, useProject, useSession } from '../state';
 import { FloatWindow } from '../components/FloatWindow';
 import { ChannelPicker, useTargetName } from '../components/ChannelPicker';
@@ -32,7 +33,9 @@ export function SoundShaper() {
   const pad = padOfKey(target);
   const owner = ownerChannelId(target);
   const ownerName = findChannel(project, owner)?.name ?? owner;
-  const fxCount = findChannel(project, owner)?.effects.length ?? 0;
+  const [fxScope, setFxScope] = useState<'sound' | 'channel'>('sound');
+  const fxOwner = pad !== null && fxScope === 'sound' ? target : owner;
+  const fxCount = effectsOf(project, fxOwner).length;
 
   return (
     <FloatWindow
@@ -64,13 +67,21 @@ export function SoundShaper() {
             </button>
           ))}
           <span className="shaper-note">
-            {s.shaperTab === 'effects' && pad !== null ? `Effects go on the whole ${ownerName} channel (every drum sound).` : ''}
+            {s.shaperTab === 'effects' && pad !== null && (
+              <span className="fx-scope">
+                Effects on
+                <span className="seg" role="group" aria-label="Effects on">
+                  <button className={fxScope === 'sound' ? 'on' : ''} aria-pressed={fxScope === 'sound'} onClick={() => setFxScope('sound')}>This sound</button>
+                  <button className={fxScope === 'channel' ? 'on' : ''} aria-pressed={fxScope === 'channel'} onClick={() => setFxScope('channel')}>Whole {ownerName} channel</button>
+                </span>
+              </span>
+            )}
             {s.shaperTab === 'eq' && pad !== null ? 'This drum sound\'s own EQ. The background shows the whole drum channel.' : ''}
           </span>
         </div>
         {s.shaperTab === 'envelope' && <EnvelopePage target={target} />}
         {s.shaperTab === 'eq' && <EqPage target={target} />}
-        {s.shaperTab === 'effects' && <EffectsRack channelId={owner} />}
+        {s.shaperTab === 'effects' && <EffectsRack owner={fxOwner} />}
       </div>
     </FloatWindow>
   );

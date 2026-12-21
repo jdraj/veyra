@@ -167,6 +167,9 @@ function sendUpdate(s: UpdateStatus): void {
   win?.webContents.send('update:status', s);
 }
 
+/** How often an open Veyra looks for a new version. */
+const UPDATE_CHECK_HOURS = 3;
+
 function setupUpdates(): void {
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('update:status', () => updateStatus);
@@ -197,6 +200,11 @@ function setupUpdates(): void {
     autoUpdater.quitAndInstall();
     return updateStatus;
   });
-  // A quiet check shortly after start; it only tells you, it never installs.
-  setTimeout(() => { autoUpdater.checkForUpdates().catch(() => undefined); }, 8000);
+  // A quiet check shortly after start, then every few hours while Veyra is open.
+  // It only tells you; downloading and restarting are always your choice.
+  const quietCheck = () => {
+    if (['idle', 'none', 'error'].includes(updateStatus.state)) autoUpdater.checkForUpdates().catch(() => undefined);
+  };
+  setTimeout(quietCheck, 8000);
+  setInterval(quietCheck, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
 }

@@ -2,7 +2,8 @@ import { allNotes, clipLength, createPattern, currentPattern, newId, padNoteKey,
 import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
-import { secondsPerTick } from '../engine/transport/timing';
+import { secondsPerTick, ticksPerBar } from '../engine/transport/timing';
+import { addFxPreset } from './shaping';
 import { activeKey, addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
 import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
 import { openMenu } from './components/ContextMenu';
@@ -296,42 +297,76 @@ export function resizeClip(id: string, length: number, mergeKey: string): void {
   }, { mergeKey });
 }
 
-/** Put a copy of a clip straight after it on the same track. */
+/** The first bar line at or after a clip's end: where a copy of it goes. */
+function barAfter(p: Project, c: Project['clips'][number]): number {
+  const pat = p.patterns.find((x) => x.id === c.patternId);
+  const end = c.start + (pat ? clipLength(c, pat) : 0);
+  const bar = ticksPerBar(p.timeSignature);
+  return Math.ceil(end / bar) * bar;
+}
+
+/** Put a copy of a clip on the same track, starting at the next bar after it. */
 export function duplicateClip(id: string): void {
   const p = history.get();
   const c = p.clips.find((x) => x.id === id);
-  const pat = c && p.patterns.find((x) => x.id === c.patternId);
-  if (!c || !pat) return;
+  if (!c) return;
   const nid = newId('clip');
-  update('Duplicate clip', (d) => { d.clips.push({ ...c, id: nid, start: c.start + clipLength(c, pat) }); });
+  const start = barAfter(p, c);
+  update('Duplicate clip', (d) => { d.clips.push({ ...c, id: nid, start }); });
   setSession({ selectedClip: nid });
 }
 
-let clipboard: { patternId: string; length?: number; lane: number } | null = null;
+let clipboard: { clipId: string; patternId: string; length?: number; lane: number; start: number } | null = null;
 
 export function copyClip(id: string): void {
   const c = history.get().clips.find((x) => x.id === id);
   if (!c) return;
-  clipboard = { patternId: c.patternId, length: c.length, lane: c.lane };
-  toast('Clip copied. Move the playhead and press Ctrl+V to paste it there.');
+  clipboard = { clipId: c.id, patternId: c.patternId, length: c.length, lane: c.lane, start: c.start };
+  toast('Clip copied. Ctrl+V pastes it at the next bar to its right.');
 }
 
-/** Paste the copied clip at the playhead, on the selected clip's track or the original one. */
+/**
+ * Paste the copied clip at the start of the next bar to the right of the
+ * selected clip (or of the copied one). The pasted clip becomes the selection,
+ * so pressing Ctrl+V again lays copies end to end.
+ */
 export function pasteClip(): void {
   if (!clipboard) return;
   const p = history.get();
   if (!p.patterns.some((x) => x.id === clipboard!.patternId)) { toast('The copied clip\'s pattern was deleted.'); return; }
-  const sel = p.clips.find((x) => x.id === session.selectedClip);
-  const lane = sel?.lane ?? clipboard.lane;
-  const start = Math.max(0, Math.round((engine?.position ?? 0) / STEP_TICKS) * STEP_TICKS);
-  const nid = newId('clip');
   const cb = clipboard;
+  const anchor = p.clips.find((x) => x.id === session.selectedClip)
+    ?? p.clips.find((x) => x.id === cb.clipId)
+    ?? { id: '', patternId: cb.patternId, lane: cb.lane, start: cb.start, ...(cb.length !== undefined ? { length: cb.length } : {}) };
+  const lane = anchor.lane;
+  const start = barAfter(p, anchor);
+  const nid = newId('clip');
   update('Paste clip', (d) => {
     const clip = { id: nid, patternId: cb.patternId, lane, start } as Project['clips'][number];
     if (cb.length !== undefined) clip.length = cb.length;
     d.clips.push(clip);
   });
   setSession({ selectedClip: nid });
+}
+
+/** Right-click on a drum sound's row: remove its steps and notes from this pattern. */
+export function clearPadInPattern(pad: number): void {
+  const p = history.get();
+  const pat = currentPattern(p);
+  const key = padNoteKey(pad);
+  if (!pat.rows[pad]?.some((v) => v > 0) && !pat.notes[key]?.length) return;
+  const name = kit?.sounds.get(p.channels.find((c): c is DrumChannel => c.kind === 'drums')?.pads[pad]?.soundId ?? '')?.name ?? `Sound ${pad + 1}`;
+  update(`Clear ${name}`, (d) => {
+    const x = currentPattern(d);
+    x.rows[pad] = x.rows[pad].map(() => 0);
+    delete x.notes[key];
+  });
+  toast(`Cleared ${name} in this pattern. Ctrl+Z brings it back.`);
+}
+
+/** Load a sample from a file onto a drum sound. */
+export function loadPadSample(pad: number): void {
+  void pickAudioFiles(AUDIO_ACCEPT, false).then((f) => importSamples(f, pad));
 }
 
 /** Give a clip its own copy of the pattern, so editing it leaves the other clips alone. */
@@ -428,7 +463,15 @@ export function padDropHandlers(pad: number, setOver: (v: boolean) => void) {
  */
 export function usePadDrop(pad: number): { over: boolean; props: Record<string, unknown> } {
   const [fileOver, setFileOver] = useState(false);
-  const target = useDropTarget((p) => p.kind === 'sound', (p) => { if (p.kind === 'sound') assignPadSound(pad, p.soundId); });
+  const target = useDropTarget((p) => p.kind === 'sound' || p.kind === 'fx-preset', (p) => {
+    if (p.kind === 'sound') assignPadSound(pad, p.soundId);
+    // Effects dropped on a drum sound go on just that sound.
+    if (p.kind === 'fx-preset') {
+      setSession({ selectedChannel: padNoteKey(pad) });
+      addFxPreset(padNoteKey(pad), p.preset, (id) => kit?.sounds.get(id)?.name);
+      setSession({ shaperOpen: true, shaperTab: 'effects' });
+    }
+  });
   return { over: fileOver || target.over, props: { ...target.props, ...padDropHandlers(pad, setFileOver) } };
 }
 
@@ -439,7 +482,7 @@ export function openPadMenu(e: React.MouseEvent, pad: number): void {
   const current = d?.pads[pad]?.soundId;
   openMenu(e.clientX, e.clientY, [
     { label: 'Shape this sound (envelope, tune, EQ)...', action: () => { setSession({ selectedChannel: padNoteKey(pad), shaperOpen: true, shaperTab: 'envelope' }); } },
-    { label: 'Load sample from file...', action: () => { void pickAudioFiles(AUDIO_ACCEPT, false).then((f) => importSamples(f, pad)); } },
+    { label: 'Load sample from file...', action: () => loadPadSample(pad) },
     ...(current !== STARTER_PAD_ORDER[pad] ? [{ label: 'Reset to starter sound', action: () => resetPadSound(pad) }] : []),
   ], `Pad ${pad + 1}`);
 }

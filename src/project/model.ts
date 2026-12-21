@@ -109,6 +109,8 @@ export interface DrumPad {
   env?: PadEnvelope;
   /** This sound's own EQ (missing = flat), e.g. more low end on just the kick. */
   eq?: EqSettings;
+  /** Effects on just this sound, before the drum channel's own (missing = none). */
+  effects?: Effect[];
 }
 
 export const PAD_ENV_DEFAULT: PadEnvelope = { attack: 0, hold: 0.25, decay: 0.4 };

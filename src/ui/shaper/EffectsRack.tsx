@@ -1,32 +1,35 @@
-import { findChannel } from '../../project/model';
 import { EFFECT_SPECS, EFFECT_TYPES, MAX_EFFECTS, type Effect, type EffectType } from '../../project/effects';
 import { FX_PRESETS } from '../../packs/effects';
-import { addEffect, addFxPreset, clearEffects, moveEffect, removeEffect, setEffectParam, toggleEffect } from '../shaping';
-import { useProject } from '../state';
+import { addEffect, addFxPreset, clearEffects, effectsOf, moveEffect, ownerName, removeEffect, setEffectParam, toggleEffect } from '../shaping';
+import { kit, useProject } from '../state';
 import { Knob } from '../components/Knob';
 import { Glyph } from '../components/icons';
 
 /**
- * A channel's effects, in the order the sound goes through them (top first).
- * Add single effects, or ready-made chains from the effects pack.
+ * The effects on one channel or one drum sound (`owner`), in the order the
+ * sound goes through them (top first). Add single effects, or ready-made
+ * chains from the effects pack.
  */
-export function EffectsRack({ channelId }: { channelId: string }) {
+const soundName = (id: string) => kit?.sounds.get(id)?.name;
+
+export function EffectsRack({ owner }: { owner: string }) {
   const project = useProject();
-  const ch = findChannel(project, channelId);
-  if (!ch) return null;
-  const full = ch.effects.length >= MAX_EFFECTS;
+  const effects = effectsOf(project, owner);
+  const name = ownerName(project, owner, soundName);
+  const channelId = owner;
+  const full = effects.length >= MAX_EFFECTS;
   const categories = [...new Set(FX_PRESETS.map((p) => p.category))];
 
   return (
     <div className="fx-rack" data-testid="fx-rack">
       <div className="fx-chain">
-        {ch.effects.length === 0 && (
+        {effects.length === 0 && (
           <div className="fx-empty">
-            No effects on {ch.name} yet. Add one below, pick a ready-made chain from the effects pack, or drag one from the sidebar.
+            No effects on {name} yet. Add one below, pick a ready-made chain from the effects pack, or drag one from the sidebar.
           </div>
         )}
-        {ch.effects.map((e, i) => (
-          <FxSlot key={e.id} channelId={channelId} fx={e} first={i === 0} last={i === ch.effects.length - 1} />
+        {effects.map((e, i) => (
+          <FxSlot key={e.id} channelId={channelId} fx={e} first={i === 0} last={i === effects.length - 1} />
         ))}
       </div>
       <div className="fx-add">
@@ -40,8 +43,8 @@ export function EffectsRack({ channelId }: { channelId: string }) {
             <option value="">+ Add effect…</option>
             {EFFECT_TYPES.map((t) => <option key={t} value={t}>{EFFECT_SPECS[t].name}</option>)}
           </select>
-          {ch.effects.length > 0 && <button className="btn small" onClick={() => clearEffects(channelId)}>Remove all</button>}
-          <span className="fx-count">{ch.effects.length} / {MAX_EFFECTS}</span>
+          {effects.length > 0 && <button className="btn small" onClick={() => clearEffects(channelId)}>Remove all</button>}
+          <span className="fx-count">{effects.length} / {MAX_EFFECTS}</span>
         </div>
         <div className="fx-pack" aria-label="Effects pack">
           {categories.map((cat) => (
@@ -53,7 +56,7 @@ export function EffectsRack({ channelId }: { channelId: string }) {
                   className="chip"
                   disabled={full}
                   title={p.effects.map((x) => EFFECT_SPECS[x.type].name).join(' + ')}
-                  onClick={() => addFxPreset(channelId, p)}
+                  onClick={() => addFxPreset(channelId, p, soundName)}
                 >{p.name}</button>
               ))}
             </div>

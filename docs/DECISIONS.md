@@ -253,3 +253,42 @@ pastes continue after the last one, and wrap to the start of the pattern),
 and the pasted notes become the selection, so the group can be dragged where
 it is wanted. Box select is Ctrl-drag (or the Select tool), because a plain
 click on empty space adds a note.
+
+## 29. Effects on a single drum sound (phase 4.7)
+
+Jai wants an effect to change only the sound it is dropped on. Instrument
+channels already worked that way. For drums, each pad can now hold its own
+effects chain; when a pad has one, its hits go through it and then into the
+drum channel's strip (and its effects, EQ and fader), like routing one drum
+sound to its own mixer insert. Pads without effects cost nothing extra.
+
+## 30. Updates: check often, never install by surprise
+
+The app checks for a new version at start and every 3 hours, and only tells
+you. Downloading and restarting stay your choice, because a restart in the
+middle of a session would cut off your work. Before restarting it saves the
+project if autosave is on and the project has a file; otherwise it asks.
+
+## 31. Autosave to the project file
+
+On by default in the desktop app: every 5 minutes, a project that has a file
+is saved to it if it changed. A never-saved project only gets the recovery
+copy, since saving it would need a file name. It can be turned off in the
+File menu (for when you want to experiment without touching the file);
+the recovery copy keeps running either way.
+
+## 32. Right-click deletes; pasted clips go to the next bar
+
+Jai's request: right-click menus on the channel rack and the timeline got in
+the way, because copy, duplicate and paste are well known to people who use a
+DAW. Right-click now deletes at once (FL Studio works the same way): a clip,
+an instrument channel or a step. Drum sounds are fixed slots, so right-click on
+one clears it from the current pattern instead. Undo covers all of it. The
+things those menus also held moved to the Edit menu (rename with F2, duplicate,
+make a clip unique, load or reset a drum sound). The instruments panel's pads
+and the browser keep their menus.
+
+A pasted or duplicated clip starts on the first bar line at or after the end of
+the selected clip (or the copied one), on the same track. The paste becomes the
+selection, so pressing Ctrl+V again keeps adding copies to the right. Before,
+a paste went to the playhead, which was often in the middle of a bar.

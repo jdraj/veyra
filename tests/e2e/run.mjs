@@ -588,6 +588,63 @@ await check('channels: add a piano from the rack; MPK keys play the selected cha
   await page.getByLabel(`${ch.name} on`).click();
 });
 
+await check('copy and paste a clip: it lands at the start of the next bar on the right; right-click deletes', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    p.clips = [{ id: 'clip-c', patternId: 'pat-1', lane: 3, start: 0, length: 960 * 5 }];
+    p.timeSignature = { numerator: 4, denominator: 4 };
+  }));
+  await page.evaluate(() => window.__veyra.setSession({ selectedClip: 'clip-c' }));
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  let clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 2);
+  assert.equal(clips[1].start, 3840 * 2, 'first paste: bar 3, right after the clip that ends mid bar 2');
+  assert.equal(clips[1].lane, 3);
+  await page.keyboard.press('Control+v');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips[2].start, 3840 * 4, 'second paste goes after the first');
+  await page.keyboard.press('Control+d');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips[3].start, 3840 * 6, 'duplicate also lands on the next bar');
+  // Right-click a clip: it is deleted straight away, no menu.
+  const box = await page.getByTestId('timeline').boundingBox();
+  await page.mouse.click(box.x + 30, box.y + 36 + 3 * 40 + 20, { button: 'right' });
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 3);
+  assert.ok(!clips.some((c) => c.id === 'clip-c'));
+  assert.equal(await page.getByRole('menu').count(), 0);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().clips.length), 4);
+});
+
+await check('channel rack right-click: removes a step, clears a drum sound, deletes a channel; F2 renames', async () => {
+  await page.getByRole('tab', { name: 'Channel Rack' }).click();
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+    pat.rows[0][0] = 100; pat.rows[0][4] = 100; pat.rows[1][2] = 100;
+  }));
+  const rows = () => page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).rows; });
+  await page.getByTestId('step-1-5').click({ button: 'right' });
+  assert.equal((await rows())[0][4], 0);
+  assert.equal((await rows())[0][0], 100);
+  assert.equal(await page.getByRole('menu').count(), 0);
+  await page.getByTestId('rack-name-2').click({ button: 'right' });
+  assert.ok((await rows())[1].every((v) => v === 0));
+  assert.equal((await rows())[0][0], 100, 'other sounds untouched');
+  // F2 renames the selected instrument channel.
+  await page.getByTestId('add-channel').click();
+  await page.getByRole('menuitem', { name: 'Grand Piano' }).click();
+  const id = await page.evaluate(() => window.__veyra.session.selectedChannel);
+  await page.keyboard.press('F2');
+  const input = page.getByLabel('Channel name');
+  await input.fill('Keys');
+  await input.press('Enter');
+  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i).name, id), 'Keys');
+  await page.getByTestId(`channel-name-${id}`).click({ button: 'right' });
+  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.some((c) => c.id === i), id), false);
+  assert.equal(await page.getByRole('menu').count(), 0);
+});
+
 await check('piano roll follows the selected channel, including a drum sound', async () => {
   const pianoId = await page.evaluate(() => window.__veyra.session.selectedChannel);
   await page.keyboard.press('F7');
@@ -887,6 +944,46 @@ await check('sound shaper: drag the envelope and EQ, add effects from the pack, 
   assert.ok(pad.env && pad.env.decay < 0.4, JSON.stringify(pad.env));
   await page.screenshot({ path: 'test-results/shaper-drum.png' });
   await page.getByLabel('Close sound shaper').click();
+});
+
+await check('effects on one drum sound only touch that sound', async () => {
+  const r = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const rms = (d, a, b) => { let s = 0; for (let i = Math.round(a * 48000); i < Math.round(b * 48000); i++) s += d[i] * d[i]; return Math.sqrt(s / ((b - a) * 48000)); };
+    const render = async (row) => {
+      const p = v.createDefaultProject();
+      p.loop.enabled = false;
+      p.channels[0].sends.reverb = 0;
+      // An echo on the closed hat (pad 4) only.
+      p.channels[0].pads[3].effects = [v.createEffect('delay', { time: 4, feedback: 0.3, mix: 0.5, tone: 12000 })];
+      p.patterns[0].rows[row][0] = 127;
+      const d = (await v.renderOffline(p, { seconds: 0.8, sampleRate: 48000, kit: v.kit })).getChannelData(0);
+      return { gap: rms(d, 0.36, 0.48), echo: rms(d, 0.5, 0.56) };
+    };
+    return { hat: await render(3), rim: await render(5) };
+  });
+  assert.ok(r.hat.echo > r.hat.gap * 8, `hat echo ${r.hat.echo} vs gap ${r.hat.gap}`);
+  assert.ok(r.rim.echo < 0.002, `rim has no echo: ${r.rim.echo}`);
+});
+
+await check('drag a filter from the effects pack onto one drum sound', async () => {
+  await page.getByLabel('Search the browser').fill('muffled');
+  const item = page.getByTestId('fx/muffled');
+  await item.waitFor();
+  const from = await item.boundingBox();
+  const to = await page.getByTestId('rack-name-2').boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + 12, { steps: 8 });
+  await page.mouse.up();
+  const pads = await page.evaluate(() => window.__veyra.history.get().channels[0].pads.map((p) => (p.effects ?? []).map((e) => e.type)));
+  assert.deepEqual(pads[1], ['filter']);
+  assert.equal(pads.filter((x) => x.length).length, 1);
+  await page.getByTestId('shaper-window').waitFor();
+  assert.ok(await page.getByRole('button', { name: 'This sound', pressed: true }).isVisible());
+  await page.screenshot({ path: 'test-results/pad-effects.png' });
+  await page.getByLabel('Close sound shaper').click();
+  await page.getByLabel('Search the browser').fill('');
 });
 
 await check('export: MP3', async () => {

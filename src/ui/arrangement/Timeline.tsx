@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { snapSize, snapTick, ticksPerBar, ticksPerBeat, PPQ } from '../../engine/transport/timing';
 import { allNotes, clipLength, laneAudible, patternTicks, stepTick, trackOf, type Clip, type Project, type TrackSettings } from '../../project/model';
-import { addBeatSet, setPlayMode, copyClip, deleteClip, duplicateClip, makeClipUnique, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
-import { openMenu } from '../components/ContextMenu';
+import { addBeatSet, setPlayMode, deleteClip, moveClip, placeClip, resizeClip, selectPattern } from '../actions';
 import { useDropTarget } from '../components/drag';
 import { addStarterSet } from '../channels';
 import { useFrame } from '../components/useFrame';
@@ -243,15 +242,7 @@ export function Timeline() {
         const r = wrap.current!.getBoundingClientRect();
         const hit = clipAt(e.clientX - r.left, e.clientY - r.top);
         if (!hit) return;
-        const name = projRef.current.patterns.find((q) => q.id === hit.patternId)?.name ?? 'Clip';
-        setSession({ selectedClip: hit.id });
-        openMenu(e.clientX, e.clientY, [
-          { label: 'Edit pattern in the channel rack', action: () => { selectPattern(hit.patternId); setSession({ dock: 'rack' }); } },
-          { label: 'Duplicate (Ctrl+D)', action: () => duplicateClip(hit.id) },
-          { label: 'Copy (Ctrl+C)', action: () => copyClip(hit.id) },
-          { label: 'Make unique (own copy of the pattern)', action: () => makeClipUnique(hit.id) },
-          { label: 'Delete (Del)', action: () => deleteClip(hit.id) },
-        ], name);
+        deleteClip(hit.id);
       }}
       data-testid="timeline"
       aria-label="Arrangement timeline"

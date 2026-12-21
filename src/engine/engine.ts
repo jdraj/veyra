@@ -1,5 +1,6 @@
 import { ChannelStrip } from './mixer/channel';
 import { DelayBus, MasterBus, ReverbBus } from './mixer/effects';
+import { InsertChain } from './mixer/inserts';
 import { DrumSampler } from './instruments/sampler';
 import { PolySynth } from './instruments/synth';
 import { MultiSampler } from './instruments/multisampler';
@@ -47,6 +48,7 @@ export class Engine {
   private readonly delay: DelayBus;
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
+  private readonly padChains: InsertChain[] = [];
   private readonly instruments = new Map<string, Instrument>();
   private readonly sends: { reverb: AudioNode; delay: AudioNode };
   /** Which channel your keyboard plays: an instrument channel id or `drums:<pad>`. */
@@ -120,6 +122,11 @@ export class Engine {
         ch.pads.forEach((pad, i) => {
           const s = this.kit.sounds.get(pad.soundId);
           this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId], pitch: pad.pitch ?? 0, env: pad.env, eq: pad.eq };
+          // A sound with its own effects gets its own chain, made the first time it needs one.
+          if (pad.effects?.length || this.padChains[i]) {
+            const chain = this.padChains[i] ??= this.newPadChain(i, strip.input);
+            chain.set(pad.effects ?? [], secondsPerTick(p.tempo) * PPQ);
+          }
         });
       } else {
         const inst = this.instruments.get(ch.id);
@@ -380,6 +387,13 @@ export class Engine {
     const channels: Record<string, number> = {};
     for (const [id, strip] of this.strips) channels[id] = strip.readPeak();
     return { master: this.master.readPeak(), channels };
+  }
+
+  private newPadChain(pad: number, into: AudioNode): InsertChain {
+    const chain = new InsertChain(this.ctx);
+    chain.output.connect(into);
+    this.drums.padOutputs[pad] = chain.input;
+    return chain;
   }
 
   /** A channel's spectrum (dB per bin, bins from 0 Hz to half the sample rate). False if there is no such channel. */
