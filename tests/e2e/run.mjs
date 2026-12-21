@@ -1093,7 +1093,7 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
       await window.__aiGate;
       const usage = { input_tokens: 3000, output_tokens: 200 };
       if (window.__aiRequests.length === 1) {
-        return { ok: true, message: { content: [{ type: 'text', text: 'Adding low end.' }, { type: 'tool_use', id: 't1', name: 'set_eq', input: { target: 'drums:0', low_db: 5, low_hz: 60 } }, { type: 'tool_use', id: 't2', name: 'set_tuning', input: { target: 'drums:0', semitones: -2 } }], stop_reason: 'tool_use', usage } };
+        return { ok: true, message: { content: [{ type: 'tool_use', id: 't1', name: 'set_eq', input: { target: 'drums:0', low_db: 5, low_hz: 60 } }, { type: 'tool_use', id: 't2', name: 'set_tuning', input: { target: 'drums:0', semitones: -2 } }], stop_reason: 'tool_use', usage } };
       }
       return { ok: true, message: { content: [{ type: 'text', text: 'Boosted 60 Hz by 5 dB and tuned the kick down 2 semitones.' }], stop_reason: 'end_turn', usage } };
     });
@@ -1129,7 +1129,47 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   await page.getByTestId('ai-undo').click();
   assert.equal((await pad()).eq, undefined);
   assert.equal((await pad()).pitch, undefined);
-  await page.keyboard.press('F4');
+
+  // A reply that explains its changes and calls the tools together finishes in one round trip.
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      const usage = { input_tokens: 3000, output_tokens: 100 };
+      if (window.__aiRequests.length === 1) {
+        return { ok: true, message: { content: [{ type: 'text', text: 'Lowered the kick to 0.5.' }, { type: 'tool_use', id: 'q1', name: 'set_mixer', input: { target: 'drums:0', level: 0.5 } }], stop_reason: 'tool_use', usage } };
+      }
+      return { ok: true, message: { content: [{ type: 'text', text: 'Try the snare next.' }], stop_reason: 'end_turn', usage } };
+    });
+  });
+  await page.getByTestId('ai-input').fill('lower the kick and tell me why');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  assert.equal((await pad()).gain, 0.5);
+  assert.equal(await page.evaluate(() => window.__aiRequests.length), 1, 'no extra round trip just to confirm');
+  assert.equal(await page.evaluate(() => window.__aiRequests[0].fast), true, 'fast replies by default');
+  await page.getByTestId('ai-keep').click();
+
+  // Quick fixes work instantly, without the AI: a button, or a plain typed request.
+  await page.getByTestId('ai-quick').getByRole('button', { name: 'Brighter' }).click();
+  await page.getByTestId('ai-pending').waitFor();
+  assert.equal((await pad()).eq.high, 3);
+  await page.getByTestId('ai-input').fill('make it a bit brighter');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.waitForFunction(() => window.__veyra.history.get().channels[0].pads[0].eq?.high === 6);
+  assert.equal(await page.evaluate(() => window.__aiRequests.length), 1, 'quick fixes never call the AI');
+  assert.match(await page.getByTestId('ai-messages').textContent(), /done instantly, without the AI/);
+  await page.screenshot({ path: 'test-results/ai-quick.png' });
+
+  // The next question carries the earlier tool result along with it.
+  await page.getByTestId('ai-input').fill('what should I change next?');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByText('Try the snare next.').waitFor();
+  const lastReq = await page.evaluate(() => window.__aiRequests[1]);
+  const lastMsg = lastReq.messages.at(-1);
+  assert.equal(lastMsg.content[0].type, 'tool_result');
+  assert.match(lastMsg.content.at(-1).text, /what should I change next/);
+  await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
 });
 

@@ -38,7 +38,8 @@ async function readKey(p: Provider): Promise<string | null> {
 }
 
 function client(key: string): Anthropic {
-  return new Anthropic({ apiKey: key, maxRetries: 2, timeout: 120_000 });
+  // A reply that takes longer than this is stuck, not thinking: better to say so than keep the person waiting.
+  return new Anthropic({ apiKey: key, maxRetries: 1, timeout: 60_000 });
 }
 
 /** A plain-language message for anything that went wrong talking to Anthropic. */
@@ -64,6 +65,8 @@ export interface AiRequest {
   /** Claude's message format. A Gemini reply's own content rides along as `raw`, to send back unchanged. */
   messages: (Anthropic.Beta.BetaMessageParam & { raw?: unknown })[];
   tools: Anthropic.Beta.BetaToolUnion[];
+  /** Fast replies: the model thinks less before answering (the default). */
+  fast?: boolean;
 }
 
 const status = async () => {
@@ -121,7 +124,8 @@ export function registerAi(): void {
         messages: req.messages.map(({ raw: _raw, ...m }) => m as Anthropic.Beta.BetaMessageParam),
         tools: req.tools,
         tool_choice: { type: 'auto' },
-        output_config: { effort: 'medium' },
+        // Effort is how long Claude thinks first; low is quick and plenty for mixing moves.
+        output_config: { effort: req.fast === false ? 'medium' : 'low' },
         // Reuse the instructions, tools and earlier turns between requests (much cheaper).
         cache_control: { type: 'ephemeral' },
         ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
@@ -138,6 +142,8 @@ export function registerAi(): void {
 // ---------- Gemini (Google AI Studio key), over its REST API ----------
 
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+/** One Gemini request gives up after this long (it then counts as busy and the next model is tried). */
+const REQUEST_TIMEOUT_MS = 40_000;
 
 class GeminiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -148,7 +154,7 @@ async function gemini(key: string, pathAndQuery: string, body?: unknown, signal?
     method: body ? 'POST' : 'GET',
     headers: { 'x-goog-api-key': key, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: signal ?? AbortSignal.timeout(120_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new GeminiError(res.status, json?.error?.message ?? res.statusText);
@@ -211,7 +217,8 @@ async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
       functionDeclarations: req.tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema })),
     }],
     toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-    generationConfig: { maxOutputTokens: 16000 },
+    // Gemini's newer models think hard before answering unless told otherwise, which is most of the wait.
+    generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: req.fast === false ? 'MEDIUM' : 'LOW' } },
   };
   const { json, model } = await geminiWithRetry(key, req.model, body, signal);
   const notice = model !== req.model ? `${GEMINI_NAMES[req.model] ?? req.model} was busy, so ${GEMINI_NAMES[model] ?? model} answered.` : undefined;
@@ -244,7 +251,7 @@ const GEMINI_NAMES: Record<string, string> = {
 /** Where to go when a model is overloaded: from the busiest to the lightest. */
 const GEMINI_FALLBACK: Record<string, string> = { 'gemini-pro-latest': 'gemini-flash-latest', 'gemini-flash-latest': 'gemini-flash-lite-latest' };
 /** "High demand" (503) and brief server errors pass if you wait a moment; this waits up to about 10 s per model. */
-const BUSY_WAITS_MS = [1500, 3500, 6000];
+const BUSY_WAITS_MS = [1000, 2500];
 const isBusy = (e: unknown) => e instanceof GeminiError && (e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504);
 
 async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal): Promise<{ json: any; model: string }> {
@@ -254,10 +261,17 @@ async function geminiWithRetry(key: string, first: string, body: unknown, signal
       try {
         return { json: await gemini(key, `models/${model}:generateContent`, body, signal), model };
       } catch (e) {
-        if (!isBusy(e) || signal.aborted) throw e;
+        // An older model that doesn't take a thinking level: ask again without one.
+        if (e instanceof GeminiError && e.status === 400 && /thinking/i.test(e.message) && (body as any).generationConfig?.thinkingConfig) {
+          delete (body as any).generationConfig.thinkingConfig;
+          continue;
+        }
+        const timedOut = e instanceof Error && e.name === 'TimeoutError';
+        if ((!isBusy(e) && !timedOut) || signal.aborted) throw e;
+        if (timedOut) attempt = BUSY_WAITS_MS.length; // waited long enough already: go straight to a lighter model
         if (attempt >= BUSY_WAITS_MS.length) {
           const next = GEMINI_FALLBACK[model];
-          if (!next) throw new GeminiError(503, 'busy');
+          if (!next) throw timedOut ? e : new GeminiError(503, 'busy');
           model = next;
           break;
         }
