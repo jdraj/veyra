@@ -6,7 +6,7 @@ import { Logo } from '../components/icons';
 import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
-import { PianoRoll } from '../pianoroll/PianoRoll';
+import { PianoRollWindow } from '../pianoroll/PianoRollWindow';
 import { Mixer } from '../mixer/Mixer';
 import { ExportDialog } from '../export/ExportDialog';
 import { copyClip, deleteClip, duplicateClip, pasteClip, setRecording } from '../actions';
@@ -14,6 +14,9 @@ import { bridge } from '../platform';
 import { checkAutosave, engine, history, midi, newProject, openProject, restoreAutosave, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
 import { Toolbar } from '../transport/Toolbar';
 import { StatusBar } from './StatusBar';
+import { HelpDialog, MenuBar } from './MenuBar';
+import { DragGhost } from '../components/drag';
+import { openPianoRoll } from '../channels';
 
 export function App() {
   const session = useSession();
@@ -34,6 +37,10 @@ export function App() {
       if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      if (e.key === 'F7') { e.preventDefault(); if (session.pianoOpen) setSession({ pianoOpen: false }); else openPianoRoll(); return; }
+      if (e.key === 'F6') { e.preventDefault(); setSession({ dock: 'rack' }); return; }
+      if (e.key === 'F9') { e.preventDefault(); setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); return; }
+      if (e.key === 'F1') { e.preventDefault(); setSession({ help: 'shortcuts' }); return; }
       if (e.code === 'Space') { e.preventDefault(); engine?.togglePlay(); }
       else if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); history.redo(); }
@@ -52,10 +59,11 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session.metronome, session.recording, session.selectedClip]);
+  }, [session.metronome, session.recording, session.selectedClip, session.pianoOpen]);
 
   return (
     <div className="app" style={{ ['--dock-h' as string]: `${dockH}px` }}>
+      <MenuBar />
       <Toolbar />
       <SoundBrowser />
       <Timeline />
@@ -69,15 +77,17 @@ export function App() {
       <section className="dock">
         <div className="dock-tabs" role="tablist">
           <button role="tab" aria-selected={session.dock === 'rack'} className={`dock-tab${session.dock === 'rack' ? ' active' : ''}`} onClick={() => setSession({ dock: 'rack' })}>Channel Rack</button>
-          <button role="tab" aria-selected={session.dock === 'piano'} className={`dock-tab${session.dock === 'piano' ? ' active' : ''}`} onClick={() => setSession({ dock: 'piano' })}>Piano Roll</button>
           <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
           <button role="tab" aria-selected={session.dock === 'mixer'} className={`dock-tab${session.dock === 'mixer' ? ' active' : ''}`} onClick={() => { setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); }}>Mixer</button>
           <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
         </div>
-        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'piano' ? <PianoRoll /> : session.dock === 'instruments' ? <InstrumentsPanel /> : session.dock === 'mixer' ? <Mixer /> : <MidiPanel />}</div>
+        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'instruments' ? <InstrumentsPanel /> : session.dock === 'mixer' ? <Mixer /> : <MidiPanel />}</div>
       </section>
       <StatusBar />
 
+      {session.pianoOpen && <PianoRollWindow />}
+      <HelpDialog />
+      <DragGhost />
       <ContextMenuHost />
       {session.exportOpen && <ExportDialog />}
       {session.restore && session.audioReady && (

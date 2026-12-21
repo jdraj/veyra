@@ -1,10 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Engine, type EngineEvent } from '../engine/engine';
-import { kitBaseUrl, loadKit, type LoadedKit } from '../engine/samples';
+import { addKit, kitBaseUrl, loadKit, type LoadedKit } from '../engine/samples';
 import { MidiManager, type MidiDevice } from '../midi/manager';
 import type { MidiAction } from '../midi/profiles/types';
 import { History, type ApplyOptions } from '../project/history';
-import { createDefaultProject, STARTER_KIT_ID, type Project } from '../project/model';
+import { createDefaultProject, isInstrument, padNoteKey, padOfKey, ESSENTIALS_KIT_ID, STARTER_KIT_ID, type NoteKey, type Project } from '../project/model';
 import { parseProject, serializeProject, ProjectFileError } from '../project/serialize';
 import { renderOffline } from '../engine/render/offline';
 import { getTarget } from '../project/targets';
@@ -47,6 +47,17 @@ export function setTarget(targetId: string, norm: number, source: 'ui' | 'midi' 
   history.apply(`Change ${t.label.toLowerCase()}`, (p) => t.set(p, norm), { mergeKey: `${source}:${targetId}` });
 }
 
+/**
+ * The selected channel, made valid for this project: if it was deleted, fall
+ * back to the first instrument (or the first drum pad).
+ */
+export function activeKey(p: Project, key = session.selectedChannel): NoteKey {
+  const pad = padOfKey(key);
+  if (pad !== null && pad < 16) return key;
+  if (p.channels.some((c) => c.id === key && isInstrument(c))) return key;
+  return p.channels.find(isInstrument)?.id ?? padNoteKey(0);
+}
+
 // ---------- session settings (not part of the song, not undoable) ----------
 
 export interface Session {
@@ -55,7 +66,15 @@ export interface Session {
   filePath: string | null;
   audioReady: boolean;
   audioError: string | null;
-  dock: 'rack' | 'piano' | 'instruments' | 'mixer' | 'midi';
+  dock: 'rack' | 'instruments' | 'mixer' | 'midi';
+  /**
+   * The selected channel: an instrument channel id, or `drums:<pad>` for a drum
+   * sound. Your keyboard plays it and the piano roll edits its notes.
+   */
+  selectedChannel: string;
+  pianoOpen: boolean;
+  /** An open help dialog. */
+  help: 'shortcuts' | 'about' | null;
   /** The clip selected on the timeline (for Delete, copy, paste, duplicate). */
   selectedClip: string | null;
   exportOpen: boolean;
@@ -88,13 +107,14 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, help: null, selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
   session = { ...session, ...patch };
   engine?.setMetronome(session.metronome, session.metronomeVolume);
   engine?.setMidiClock(!!session.clockOut);
+  engine?.setLiveChannel(activeKey(history.get()));
   if ('clockOut' in patch || 'audioBuffer' in patch) {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify({ clockOut: session.clockOut, audioBuffer: session.audioBuffer })); } catch { /* ignore */ }
   }
@@ -102,6 +122,11 @@ export function setSession(patch: Partial<Session>): void {
 }
 export function useSession(): Session {
   return useSyncExternalStore((fn) => { sessionListeners.add(fn); return () => sessionListeners.delete(fn); }, () => session);
+}
+
+/** The selected channel (always valid), for components. */
+export function useActiveKey(): NoteKey {
+  return activeKey(useProject(), useSession().selectedChannel);
 }
 
 // ---------- toasts ----------
@@ -142,12 +167,21 @@ async function doStartAudio(): Promise<void> {
     // supports it). 'interactive' is Chromium's normal, slightly larger buffer.
     const ctx = new AudioContext({ latencyHint: session.audioBuffer === 'low' ? 0 : 'interactive' });
     kit = await loadKit(ctx, kitBaseUrl(STARTER_KIT_ID));
+    try {
+      await addKit(ctx, kit, kitBaseUrl(ESSENTIALS_KIT_ID));
+    } catch (e) {
+      toast(`The Essentials kit could not load: ${(e as Error).message}`, 'error');
+    }
     for (const w of await loadLibrary(ctx, kit)) toast(w, 'error');
     engine = new Engine(ctx, history.get(), kit);
     engine.setMetronome(session.metronome, session.metronomeVolume);
     engine.midiOut = sendClock;
     engine.setMidiClock(!!session.clockOut);
-    history.subscribe(() => engine?.applyProject(history.get()));
+    engine.setLiveChannel(activeKey(history.get()));
+    history.subscribe(() => {
+      engine?.applyProject(history.get());
+      engine?.setLiveChannel(activeKey(history.get()));
+    });
     engine.on((e) => engineEventListeners.forEach((fn) => fn(e)));
     setSession({ audioReady: true });
     engineListeners.forEach((fn) => fn());

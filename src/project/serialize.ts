@@ -1,5 +1,5 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { createDefaultProject, createPattern, defaultSynth, defaultFx, DELAY_DIVISIONS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type Note, type Pattern, type Project } from './model';
+import { padOfKey, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
 import { isScaleId } from './scales';
 
 /**
@@ -74,6 +74,7 @@ export function parseProject(text: string): ParseResult {
     patterns: [],
     currentPatternId: '',
     clips: [],
+    tracks: [],
     key: {
       root: Number.isInteger(raw.key?.root) && raw.key.root >= 0 && raw.key.root < 12 ? raw.key.root : base.key.root,
       scale: isScaleId(raw.key?.scale) ? raw.key.scale : base.key.scale,
@@ -86,51 +87,60 @@ export function parseProject(text: string): ParseResult {
   }
 
   const rawChannels: any[] = Array.isArray(raw.channels) ? raw.channels : [];
-  for (const def of base.channels) {
-    const c = rawChannels.find((rc) => rc && rc.id === def.id && rc.kind === def.kind);
-    if (!c) {
-      p.channels.push(def);
-      continue;
-    }
-    const common = {
-      id: def.id,
-      name: typeof c.name === 'string' ? c.name.slice(0, 60) : def.name,
-      volume: num(c.volume, def.volume, 0, 1, `${def.name} volume`),
-      pan: num(c.pan, def.pan, -1, 1, `${def.name} pan`),
-      mute: bool(c.mute, false),
-      solo: bool(c.solo, false),
-      eq: {
-        low: num(c.eq?.low, def.eq.low, -12, 12, `${def.name} EQ low`),
-        mid: num(c.eq?.mid, def.eq.mid, -12, 12, `${def.name} EQ mid`),
-        midFreq: num(c.eq?.midFreq, def.eq.midFreq, 200, 5000, `${def.name} EQ mid frequency`),
-        high: num(c.eq?.high, def.eq.high, -12, 12, `${def.name} EQ high`),
-      },
-      comp: {
-        on: bool(c.comp?.on, def.comp.on),
-        threshold: num(c.comp?.threshold, def.comp.threshold, -40, 0, `${def.name} compressor threshold`),
-        ratio: num(c.comp?.ratio, def.comp.ratio, 1, 20, `${def.name} compressor ratio`),
-      },
-      // Older files had no sends: keep them dry so they sound the same as before.
-      sends: {
-        reverb: num(c.sends?.reverb, c.sends ? def.sends.reverb : 0, 0, 1, `${def.name} reverb send`),
-        delay: num(c.sends?.delay, def.sends.delay, 0, 1, `${def.name} delay send`),
-      },
-    };
-    let ch: Channel;
-    if (def.kind === 'drums') {
-      const pads = def.pads.map((pd, i) => {
-        const rp = Array.isArray(c.pads) ? c.pads[i] : undefined;
-        return {
-          soundId: typeof rp?.soundId === 'string' ? rp.soundId : pd.soundId,
-          gain: num(rp?.gain, pd.gain, 0, 1, `Pad ${i + 1} level`),
-        };
-      });
-      ch = { ...def, ...common, kitId: typeof c.kitId === 'string' ? c.kitId : def.kitId, pads };
-    } else {
+  const common = (c: any, def: Channel) => ({
+    id: def.id,
+    name: typeof c.name === 'string' && c.name.trim() ? c.name.slice(0, 60) : def.name,
+    volume: num(c.volume, def.volume, 0, 1, `${def.name} volume`),
+    pan: num(c.pan, def.pan, -1, 1, `${def.name} pan`),
+    mute: bool(c.mute, false),
+    solo: bool(c.solo, false),
+    eq: {
+      low: num(c.eq?.low, def.eq.low, -12, 12, `${def.name} EQ low`),
+      mid: num(c.eq?.mid, def.eq.mid, -12, 12, `${def.name} EQ mid`),
+      midFreq: num(c.eq?.midFreq, def.eq.midFreq, 200, 5000, `${def.name} EQ mid frequency`),
+      high: num(c.eq?.high, def.eq.high, -12, 12, `${def.name} EQ high`),
+    },
+    comp: {
+      on: bool(c.comp?.on, def.comp.on),
+      threshold: num(c.comp?.threshold, def.comp.threshold, -40, 0, `${def.name} compressor threshold`),
+      ratio: num(c.comp?.ratio, def.comp.ratio, 1, 20, `${def.name} compressor ratio`),
+    },
+    // Older files had no sends: keep them dry so they sound the same as before.
+    sends: {
+      reverb: num(c.sends?.reverb, c.sends ? def.sends.reverb : 0, 0, 1, `${def.name} reverb send`),
+      delay: num(c.sends?.delay, def.sends.delay, 0, 1, `${def.name} delay send`),
+    },
+  });
+
+  // The drum channel: always exactly one.
+  const drumsDef = base.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
+  const rd = rawChannels.find((rc) => rc && rc.kind === 'drums');
+  if (!rd) p.channels.push(drumsDef);
+  else {
+    const pads = drumsDef.pads.map((pd, i) => {
+      const rp = Array.isArray(rd.pads) ? rd.pads[i] : undefined;
+      return {
+        soundId: typeof rp?.soundId === 'string' ? rp.soundId : pd.soundId,
+        gain: num(rp?.gain, pd.gain, 0, 1, `Pad ${i + 1} level`),
+      };
+    });
+    p.channels.push({ ...drumsDef, ...common(rd, drumsDef), kitId: typeof rd.kitId === 'string' ? rd.kitId : drumsDef.kitId, pads });
+  }
+
+  // Instrument channels (version 5 can have many; older files have one synth).
+  const synthDef = base.channels.find((c): c is SynthChannel => c.kind === 'synth')!;
+  const seen = new Set<string>(['drums']);
+  for (const c of rawChannels) {
+    if (!c || (c.kind !== 'synth' && c.kind !== 'sampled') || typeof c.id !== 'string' || seen.has(c.id)) continue;
+    if (seen.size > MAX_CHANNELS) { warnings.push('Some channels were left out: a project can have up to 32.'); break; }
+    seen.add(c.id);
+    const def: Channel = { ...synthDef, id: c.id, name: c.kind === 'sampled' ? 'Instrument' : 'Synth' };
+    const presetName = typeof c.presetName === 'string' ? c.presetName.slice(0, 60) : undefined;
+    if (c.kind === 'synth') {
       const d = defaultSynth();
       const s = c.synth ?? {};
-      ch = {
-        ...def, ...common,
+      const ch: SynthChannel = {
+        ...synthDef, ...common(c, def), kind: 'synth',
         synth: {
           wave: ['sawtooth', 'square', 'triangle', 'sine'].includes(s.wave) ? s.wave : d.wave,
           cutoff: num(s.cutoff, d.cutoff, 20, 20000, 'Synth cutoff'),
@@ -141,10 +151,27 @@ export function parseProject(text: string): ParseResult {
           sustain: num(s.sustain, d.sustain, 0, 1, 'Synth sustain'),
           release: num(s.release, d.release, 0.001, 10, 'Synth release'),
           detune: num(s.detune, d.detune, 0, 100, 'Synth detune'),
+          lfoRate: num(s.lfoRate, d.lfoRate, 0.02, 12, 'Synth LFO rate'),
+          lfoDepth: num(s.lfoDepth, d.lfoDepth, 0, 1, 'Synth LFO depth'),
         },
       };
+      if (presetName) ch.presetName = presetName;
+      else delete ch.presetName;
+      p.channels.push(ch);
+    } else {
+      const d = defaultSampled();
+      const ch: SampledChannel = {
+        ...common(c, def), kind: 'sampled',
+        instrumentId: typeof c.instrumentId === 'string' ? c.instrumentId.slice(0, 60) : 'piano',
+        params: {
+          attack: num(c.params?.attack, d.attack, 0.001, 5, 'Instrument attack'),
+          release: num(c.params?.release, d.release, 0.01, 8, 'Instrument release'),
+          tone: num(c.params?.tone, d.tone, 300, 20000, 'Instrument tone'),
+        },
+      };
+      if (presetName) ch.presetName = presetName;
+      p.channels.push(ch);
     }
-    p.channels.push(ch);
   }
 
   // Patterns (added in version 2; version 1 projects get one empty pattern).
@@ -161,17 +188,22 @@ export function parseProject(text: string): ParseResult {
         pat.rows[r][s2] = typeof v === 'number' && v >= 0 && v <= 127 ? Math.round(v) : 0;
       }
     }
-    // Piano roll notes (added in version 3). Bad notes are dropped, not repaired.
-    const rawNotes: any[] = Array.isArray(rp.notes) ? rp.notes : [];
+    // Piano roll notes. Version 3 and 4 had one list (the synth's); version 5
+    // keeps a list per channel. Bad notes are dropped, not repaired.
+    const rawLists: Record<string, any[]> = Array.isArray(rp.notes) ? { synth: rp.notes } : (rp.notes && typeof rp.notes === 'object' ? rp.notes : {});
     let dropped = 0;
-    for (const rn of rawNotes) {
-      const ok = rn && Number.isInteger(rn.pitch) && rn.pitch >= 0 && rn.pitch <= 127
-        && typeof rn.start === 'number' && rn.start >= 0 && rn.start < patternTicks(pat)
-        && typeof rn.length === 'number' && rn.length > 0 && rn.length <= patternTicks(pat)
-        && typeof rn.velocity === 'number' && rn.velocity >= 1 && rn.velocity <= 127;
-      if (!ok) { dropped++; continue; }
-      const note: Note = { id: typeof rn.id === 'string' ? rn.id : newId('note'), pitch: rn.pitch, start: Math.round(rn.start), length: Math.round(rn.length), velocity: Math.round(rn.velocity) };
-      pat.notes.push(note);
+    for (const [key, list] of Object.entries(rawLists)) {
+      if (!Array.isArray(list) || typeof key !== 'string') continue;
+      const out: Note[] = [];
+      for (const rn of list) {
+        const ok = rn && Number.isInteger(rn.pitch) && rn.pitch >= 0 && rn.pitch <= 127
+          && typeof rn.start === 'number' && rn.start >= 0 && rn.start < patternTicks(pat)
+          && typeof rn.length === 'number' && rn.length > 0 && rn.length <= patternTicks(pat)
+          && typeof rn.velocity === 'number' && rn.velocity >= 1 && rn.velocity <= 127;
+        if (!ok) { dropped++; continue; }
+        out.push({ id: typeof rn.id === 'string' ? rn.id : newId('note'), pitch: rn.pitch, start: Math.round(rn.start), length: Math.round(rn.length), velocity: Math.round(rn.velocity) });
+      }
+      if (out.length) pat.notes[key] = out;
     }
     if (dropped) warnings.push(`${dropped} invalid note${dropped > 1 ? 's were' : ' was'} removed from ${pat.name}.`);
     if (!p.patterns.some((x) => x.id === pat.id)) p.patterns.push(pat);
@@ -185,8 +217,25 @@ export function parseProject(text: string): ParseResult {
     if (rc.length !== undefined) clip.length = num(rc.length, 960, 60, 1e9, 'Clip length');
     p.clips.push(clip);
   }
-  const synthRaw = rawChannels.find((rc) => rc?.kind === 'synth');
-  const synthCh = p.channels.find((c) => c.kind === 'synth');
-  if (synthCh && synthCh.kind === 'synth' && typeof synthRaw?.presetName === 'string') synthCh.presetName = synthRaw.presetName.slice(0, 60);
+  // Timeline tracks (version 5). Older files: every track on.
+  const rawTracks: any[] = Array.isArray(raw.tracks) ? raw.tracks : [];
+  p.tracks = base.tracks.map((d, i) => {
+    const t = rawTracks[i];
+    return {
+      name: typeof t?.name === 'string' && t.name.trim() ? t.name.slice(0, 40) : d.name,
+      mute: bool(t?.mute, false),
+      solo: bool(t?.solo, false),
+    };
+  });
+  // Notes for a channel that is not in the file can't play: drop them.
+  const keys = new Set(p.channels.map((c) => c.id));
+  for (const pat of p.patterns) {
+    for (const k of Object.keys(pat.notes)) {
+      if (keys.has(k) && k !== 'drums') continue;
+      const pad = padOfKey(k);
+      if (pad !== null && pad < 16) continue;
+      delete pat.notes[k];
+    }
+  }
   return { project: p, warnings };
 }

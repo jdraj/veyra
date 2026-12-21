@@ -15,7 +15,7 @@ describe('clips longer or shorter than their pattern', () => {
     const p = createDefaultProject();
     const b = createPattern('B', 16, 'pat-b'); // one bar
     b.rows[0][0] = 100;
-    b.notes.push({ id: 'n', pitch: 60, start: PPQ * 3, length: PPQ * 2, velocity: 100 });
+    (b.notes.synth ??= []).push({ id: 'n', pitch: 60, start: PPQ * 3, length: PPQ * 2, velocity: 100 });
     p.patterns.push(b);
     p.clips = [{ id: 'c', patternId: 'pat-b', lane: 0, start: PPQ * 4, ...(length ? { length } : {}) }];
     const src = new PatternSource(() => p);
@@ -33,7 +33,7 @@ describe('clips longer or shorter than their pattern', () => {
   it('cuts off a shorter clip, including notes that would ring past its end', () => {
     const ev = setup(PPQ * 3.5);
     expect(ev.filter((e) => e.source === 'drums').length).toBe(1);
-    const note = ev.find((e) => e.source === 'synth')!;
+    const note = ev.find((e) => e.source === 'notes')!;
     expect(note.tick).toBe(PPQ * 7);
     expect((note.data as { length: number }).length).toBe(PPQ / 2);
   });

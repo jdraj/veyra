@@ -1,6 +1,7 @@
-// Generates the Veyra starter drum kit as real WAV files.
-// Every sound is synthesised from scratch here, so the kit is ours to ship and
-// to reuse in packs. Run with `npm run kit`; output goes to public/kits/veyra-starter.
+// Generates Veyra's drum kits as real WAV files: the Starter Kit (16 pads) and
+// the Essentials pack (more kicks, snares, hats, 808s, percussion and FX).
+// Every sound is synthesised from scratch here, so the kits are ours to ship and
+// to reuse in packs. Run with `npm run kit`; output goes to public/kits/<kit id>.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -208,12 +209,278 @@ function wav(samples) {
   return Buffer.concat([h, data]);
 }
 
-mkdirSync(OUT, { recursive: true });
-const manifest = { id: 'veyra-starter', name: 'Veyra Starter Kit', version: 1, license: 'Synthesised by Veyra, free to use', sounds: [] };
-for (const [id, name, make] of sounds) {
-  const file = `${id}.wav`;
-  writeFileSync(join(OUT, file), wav(make()));
-  manifest.sounds.push({ id, name, file });
+function writeKit(dir, manifest, list) {
+  mkdirSync(dir, { recursive: true });
+  for (const [id, name, make, category] of list) {
+    const file = `${id}.wav`;
+    writeFileSync(join(dir, file), wav(make()));
+    manifest.sounds.push(category ? { id, name, file, category } : { id, name, file });
+  }
+  writeFileSync(join(dir, 'kit.json'), JSON.stringify(manifest, null, 2) + '\n');
+  console.log(`Wrote ${list.length} sounds to ${dir}`);
 }
-writeFileSync(join(OUT, 'kit.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log(`Wrote ${sounds.length} sounds to ${OUT}`);
+
+writeKit(OUT, { id: 'veyra-starter', name: 'Veyra Starter Kit', version: 1, license: 'Synthesised by Veyra, free to use', sounds: [] }, sounds);
+
+// ---------- Essentials: a wider choice of each drum ----------
+
+/** A sine (or triangle-ish) body with a pitch drop and optional saturation. */
+function body(o, { from, to, sweep, decay, gain = 1, start = 0, hold = 0 }) {
+  let phase = 0;
+  for (let i = start; i < o.length; i++) {
+    const t = (i - start) / SR;
+    const f = to + (from - to) * Math.exp(-t / sweep);
+    phase += (2 * Math.PI * f) / SR;
+    const env = t < hold ? 1 : expEnv(t - hold, decay);
+    o[i] += Math.sin(phase) * env * gain;
+  }
+}
+function click(o, { freq = 3000, decay = 0.002, gain = 0.6 }) {
+  filteredNoise(o, { filters: [['bp', freq, 0.8]], decay, gain });
+}
+/** Lo-fi: fewer bits and a lower rate. */
+function crush(o, bits, hold) {
+  const q = Math.pow(2, bits - 1);
+  let last = 0;
+  for (let i = 0; i < o.length; i++) {
+    if (i % hold === 0) last = Math.round(o[i] * q) / q;
+    o[i] = last;
+  }
+}
+function lowpassAll(o, f, q = 0.7) {
+  const lp = biquad('lp', f, q);
+  for (let i = 0; i < o.length; i++) o[i] = lp(o[i]);
+}
+function highpassAll(o, f, q = 0.7) {
+  const hp = biquad('hp', f, q);
+  for (let i = 0; i < o.length; i++) o[i] = hp(o[i]);
+}
+
+const essentials = [
+  // Kicks
+  ['ess-kick-punch', 'Punch Kick', () => {
+    const o = buf(0.45);
+    body(o, { from: 220, to: 55, sweep: 0.022, decay: 0.13 });
+    click(o, { freq: 4000, decay: 0.0025, gain: 0.7 });
+    return finish(o, { drive: 2 });
+  }, 'Kicks'],
+  ['ess-kick-deep', 'Deep Kick', () => {
+    const o = buf(0.9);
+    body(o, { from: 120, to: 42, sweep: 0.04, decay: 0.32 });
+    click(o, { freq: 2000, decay: 0.002, gain: 0.3 });
+    return finish(o, { drive: 1.3, fadeMs: 20 });
+  }, 'Kicks'],
+  ['ess-kick-hard', 'Hard Kick', () => {
+    const o = buf(0.5);
+    body(o, { from: 300, to: 60, sweep: 0.015, decay: 0.12 });
+    click(o, { freq: 5000, decay: 0.003, gain: 0.9 });
+    return finish(o, { drive: 4 });
+  }, 'Kicks'],
+  ['ess-kick-trap', 'Trap Kick', () => {
+    const o = buf(0.6);
+    body(o, { from: 180, to: 48, sweep: 0.03, decay: 0.2, hold: 0.02 });
+    click(o, { freq: 3500, decay: 0.002, gain: 0.5 });
+    return finish(o, { drive: 2.5 });
+  }, 'Kicks'],
+  ['ess-kick-dusty', 'Dusty Kick', () => {
+    const o = buf(0.45);
+    body(o, { from: 140, to: 52, sweep: 0.03, decay: 0.12 });
+    filteredNoise(o, { filters: [['lp', 1800, 0.7]], decay: 0.01, gain: 0.4 });
+    lowpassAll(o, 2500);
+    crush(o, 10, 3);
+    return finish(o, { drive: 1.6 });
+  }, 'Kicks'],
+  ['ess-kick-house', 'House Kick', () => {
+    const o = buf(0.4);
+    body(o, { from: 200, to: 52, sweep: 0.018, decay: 0.15 });
+    click(o, { freq: 6000, decay: 0.0015, gain: 0.5 });
+    return finish(o, { drive: 1.8 });
+  }, 'Kicks'],
+  // Snares
+  ['ess-snare-tight', 'Tight Snare', () => {
+    const o = buf(0.22);
+    body(o, { from: 280, to: 210, sweep: 0.01, decay: 0.035, gain: 0.8 });
+    filteredNoise(o, { filters: [['hp', 1800, 0.7], ['lp', 11000, 0.7]], decay: 0.05 });
+    return finish(o, { drive: 1.5 });
+  }, 'Snares'],
+  ['ess-snare-fat', 'Fat Snare', () => {
+    const o = buf(0.5);
+    body(o, { from: 220, to: 170, sweep: 0.02, decay: 0.08, gain: 0.9 });
+    filteredNoise(o, { filters: [['hp', 600, 0.7], ['lp', 7000, 0.7]], decay: 0.16 });
+    return finish(o, { drive: 1.8, fadeMs: 15 });
+  }, 'Snares'],
+  ['ess-snare-trap', 'Trap Snare', () => {
+    const o = buf(0.35);
+    body(o, { from: 330, to: 240, sweep: 0.008, decay: 0.04, gain: 0.6 });
+    filteredNoise(o, { filters: [['hp', 2200, 0.7]], decay: 0.11, gain: 1 });
+    for (const ms of [0, 9]) filteredNoise(o, { filters: [['bp', 1600, 1.2]], decay: 0.006, gain: 0.5, start: Math.round(ms / 1000 * SR), length: 0.02 });
+    return finish(o, { drive: 1.4 });
+  }, 'Snares'],
+  ['ess-snare-lofi', 'Lo-fi Snare', () => {
+    const o = buf(0.3);
+    body(o, { from: 240, to: 190, sweep: 0.02, decay: 0.05, gain: 0.7 });
+    filteredNoise(o, { filters: [['hp', 700, 0.7], ['lp', 4500, 0.7]], decay: 0.08 });
+    crush(o, 8, 4);
+    lowpassAll(o, 5000);
+    return finish(o, { drive: 1.3 });
+  }, 'Snares'],
+  ['ess-snare-rim', 'Rim Snare', () => {
+    const o = buf(0.25);
+    body(o, { from: 900, to: 820, sweep: 0.01, decay: 0.012, gain: 0.8 });
+    filteredNoise(o, { filters: [['bp', 3000, 1]], decay: 0.04, gain: 0.6 });
+    return finish(o);
+  }, 'Snares'],
+  // Claps and snaps
+  ['ess-clap-wide', 'Wide Clap', () => {
+    const o = buf(0.5);
+    for (const [ms, g] of [[0, 0.7], [8, 0.8], [17, 0.8], [27, 1]]) {
+      filteredNoise(o, { filters: [['bp', 1400, 1.1]], decay: 0.006, gain: g, start: Math.round((ms / 1000) * SR), length: 0.025 });
+    }
+    filteredNoise(o, { filters: [['bp', 1300, 0.9]], decay: 0.18, gain: 0.8, start: Math.round(0.035 * SR) });
+    return finish(o, { drive: 1.2, fadeMs: 15 });
+  }, 'Claps'],
+  ['ess-clap-tight', 'Tight Clap', () => {
+    const o = buf(0.25);
+    for (const [ms, g] of [[0, 0.8], [7, 1]]) {
+      filteredNoise(o, { filters: [['bp', 1800, 1.5]], decay: 0.005, gain: g, start: Math.round((ms / 1000) * SR), length: 0.02 });
+    }
+    filteredNoise(o, { filters: [['bp', 1700, 1.4]], decay: 0.06, gain: 0.9, start: Math.round(0.012 * SR) });
+    return finish(o, { drive: 1.4 });
+  }, 'Claps'],
+  ['ess-snap-finger', 'Finger Snap', () => {
+    const o = buf(0.18);
+    filteredNoise(o, { filters: [['bp', 3200, 2]], decay: 0.02 });
+    body(o, { from: 2000, to: 1500, sweep: 0.004, decay: 0.006, gain: 0.5 });
+    return finish(o);
+  }, 'Claps'],
+  // Hats
+  ['ess-hat-tight', 'Tight Hat', () => {
+    const o = buf(0.06);
+    metal(o, { decay: 0.012, hp: 8000 });
+    filteredNoise(o, { filters: [['hp', 9000, 0.7]], decay: 0.01, gain: 0.5 });
+    return finish(o);
+  }, 'Hats'],
+  ['ess-hat-trap', 'Trap Hat', () => {
+    const o = buf(0.09);
+    metal(o, { decay: 0.02, hp: 9000, ratio: 1.2 });
+    filteredNoise(o, { filters: [['hp', 10000, 0.7]], decay: 0.018, gain: 0.6 });
+    return finish(o, { drive: 1.4 });
+  }, 'Hats'],
+  ['ess-hat-crisp', 'Crisp Hat', () => {
+    const o = buf(0.12);
+    filteredNoise(o, { filters: [['hp', 7000, 0.7], ['lp', 15000, 0.7]], decay: 0.03 });
+    metal(o, { decay: 0.02, hp: 7500, gain: 0.4, ratio: 1.5 });
+    return finish(o);
+  }, 'Hats'],
+  ['ess-hat-dusty', 'Dusty Hat', () => {
+    const o = buf(0.1);
+    filteredNoise(o, { filters: [['hp', 5000, 0.7], ['lp', 9000, 0.7]], decay: 0.025 });
+    crush(o, 8, 2);
+    return finish(o);
+  }, 'Hats'],
+  ['ess-hat-pedal', 'Pedal Hat', () => {
+    const o = buf(0.15);
+    metal(o, { decay: 0.035, hp: 6000, ratio: 0.9 });
+    filteredNoise(o, { filters: [['bp', 7000, 1]], attack: 0.004, decay: 0.03, gain: 0.5 });
+    return finish(o);
+  }, 'Hats'],
+  ['ess-hat-open-short', 'Short Open Hat', () => {
+    const o = buf(0.35);
+    metal(o, { decay: 0.08, hp: 7000 });
+    filteredNoise(o, { filters: [['hp', 8500, 0.7]], decay: 0.07, gain: 0.4 });
+    return finish(o, { fadeMs: 15 });
+  }, 'Hats'],
+  ['ess-ride', 'Ride', () => {
+    const o = buf(1.5);
+    metal(o, { decay: 0.5, hp: 5000, ratio: 1.9, gain: 0.7 });
+    body(o, { from: 3200, to: 3150, sweep: 0.1, decay: 0.4, gain: 0.15 });
+    filteredNoise(o, { filters: [['hp', 7000, 0.7]], decay: 0.3, gain: 0.3 });
+    return finish(o, { fadeMs: 60 });
+  }, 'Hats'],
+  // 808s, tuned to C so the piano roll plays them in tune (middle C = the sample's pitch).
+  ['ess-808-long', '808 Long (C)', () => {
+    const o = buf(2.4);
+    body(o, { from: 98, to: 32.7, sweep: 0.03, decay: 0.9, hold: 0.05 });
+    return finish(o, { drive: 1.6, fadeMs: 60 });
+  }, '808s'],
+  ['ess-808-dist', '808 Distorted (C)', () => {
+    const o = buf(1.8);
+    body(o, { from: 130, to: 32.7, sweep: 0.025, decay: 0.7, hold: 0.04 });
+    return finish(o, { drive: 5, fadeMs: 50 });
+  }, '808s'],
+  ['ess-808-punch', '808 Punchy (C)', () => {
+    const o = buf(0.9);
+    body(o, { from: 160, to: 32.7, sweep: 0.018, decay: 0.3 });
+    click(o, { freq: 2500, decay: 0.002, gain: 0.4 });
+    return finish(o, { drive: 2.5, fadeMs: 30 });
+  }, '808s'],
+  ['ess-808-sub', 'Sub 808 (C)', () => {
+    const o = buf(2.0);
+    body(o, { from: 45, to: 32.7, sweep: 0.05, decay: 0.8, hold: 0.08 });
+    return finish(o, { drive: 1.15, fadeMs: 60 });
+  }, '808s'],
+  // Percussion
+  ['ess-tamb', 'Tambourine', () => {
+    const o = buf(0.3);
+    metal(o, { decay: 0.06, hp: 6000, ratio: 2.3 });
+    filteredNoise(o, { filters: [['hp', 7000, 0.7]], attack: 0.003, decay: 0.07, gain: 0.7 });
+    return finish(o);
+  }, 'Percussion'],
+  ['ess-woodblock', 'Wood Block', () => {
+    const o = buf(0.15);
+    body(o, { from: 1100, to: 1000, sweep: 0.01, decay: 0.025 });
+    body(o, { from: 2700, to: 2600, sweep: 0.01, decay: 0.01, gain: 0.3 });
+    return finish(o);
+  }, 'Percussion'],
+  ['ess-perc-tick', 'Perc Tick', () => {
+    const o = buf(0.12);
+    body(o, { from: 1800, to: 700, sweep: 0.008, decay: 0.02 });
+    return finish(o, { drive: 1.5 });
+  }, 'Percussion'],
+  ['ess-bongo', 'Bongo', () => {
+    const o = buf(0.3);
+    body(o, { from: 480, to: 390, sweep: 0.01, decay: 0.07 });
+    filteredNoise(o, { filters: [['bp', 1500, 2]], decay: 0.005, gain: 0.4 });
+    return finish(o);
+  }, 'Percussion'],
+  ['ess-clave', 'Clave', () => {
+    const o = buf(0.15);
+    body(o, { from: 2500, to: 2450, sweep: 0.01, decay: 0.03 });
+    return finish(o);
+  }, 'Percussion'],
+  // FX
+  ['ess-riser', 'Noise Riser', () => {
+    const o = buf(2.0);
+    const n = o.length;
+    for (let i = 0; i < n; i++) o[i] = noise() * Math.pow(i / n, 2);
+    const bp = biquad('hp', 400, 0.7);
+    for (let i = 0; i < n; i++) o[i] = bp(o[i]);
+    return finish(o, { fadeMs: 10 });
+  }, 'FX'],
+  ['ess-impact', 'Impact', () => {
+    const o = buf(2.2);
+    body(o, { from: 120, to: 30, sweep: 0.12, decay: 0.7 });
+    filteredNoise(o, { filters: [['lp', 3000, 0.7]], decay: 0.5, gain: 0.5 });
+    return finish(o, { drive: 1.8, fadeMs: 80 });
+  }, 'FX'],
+  ['ess-sub-drop', 'Sub Drop', () => {
+    const o = buf(1.8);
+    body(o, { from: 140, to: 28, sweep: 0.5, decay: 0.7 });
+    return finish(o, { drive: 1.3, fadeMs: 60 });
+  }, 'FX'],
+  ['ess-reverse-cymbal', 'Reverse Cymbal', () => {
+    const o = buf(1.6);
+    metal(o, { decay: 0.5, hp: 4500, ratio: 1.37 });
+    filteredNoise(o, { filters: [['hp', 5000, 0.7]], decay: 0.6, gain: 0.8 });
+    o.reverse();
+    return finish(o, { fadeMs: 5 });
+  }, 'FX'],
+  ['ess-vinyl-stop', 'Laser', () => {
+    const o = buf(0.4);
+    body(o, { from: 3000, to: 200, sweep: 0.08, decay: 0.15 });
+    highpassAll(o, 150);
+    return finish(o, { drive: 1.5 });
+  }, 'FX'],
+];
+
+writeKit(join('public', 'kits', 'veyra-essentials'), { id: 'veyra-essentials', name: 'Veyra Essentials', version: 1, license: 'Synthesised by Veyra, free to use', sounds: [] }, essentials);

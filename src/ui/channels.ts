@@ -1,0 +1,203 @@
+import { createPattern, defaultComp, defaultEq, defaultSampled, defaultSynth, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel, type Project, type SampledParams, type SynthParams } from '../project/model';
+import { findTonal } from '../engine/instruments/tonal';
+import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
+import { STEP_CHARS, type StarterSet, type SynthPreset } from '../packs/types';
+import { activeKey, history, session, setSession, toast, update } from './state';
+
+/**
+ * Instrument channels (FL Studio calls them the channel rack): add, rename,
+ * delete, mute and select them. Your keyboard plays the selected channel and
+ * the piano roll edits its notes.
+ */
+
+/** A readable id that is unique in the project, like "piano" or "piano-2". */
+function channelId(p: Project, base: string): string {
+  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'channel';
+  const taken = new Set(p.channels.map((c) => c.id));
+  if (!taken.has(slug) && slug !== 'drums') return slug;
+  for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
+}
+
+function uniqueName(p: Project, base: string): string {
+  const taken = new Set(p.channels.map((c) => c.name));
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+export type NewChannel =
+  | { kind: 'synth'; name?: string; params?: SynthParams; presetName?: string; reverb?: number }
+  | { kind: 'sampled'; instrumentId: string; name?: string; params?: SampledParams; presetName?: string; reverb?: number };
+
+/** Add an instrument channel, select it and return its id. */
+export function addChannel(spec: NewChannel): string | null {
+  const p0 = history.get();
+  if (p0.channels.length >= MAX_CHANNELS) {
+    toast(`A project can have up to ${MAX_CHANNELS} channels.`, 'error');
+    return null;
+  }
+  const base = spec.name ?? spec.presetName ?? (spec.kind === 'synth' ? 'Synth' : findTonal(spec.instrumentId).name);
+  const id = channelId(p0, base);
+  update(`Add ${base}`, (p) => {
+    const common = {
+      id, name: uniqueName(p, base), volume: 0.7, pan: 0, mute: false, solo: false,
+      eq: defaultEq(), comp: defaultComp(), sends: { reverb: spec.reverb ?? 0.12, delay: 0 },
+    };
+    const ch: InstrumentChannel = spec.kind === 'synth'
+      ? { ...common, kind: 'synth', synth: { ...(spec.params ?? defaultSynth()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) }
+      : { ...common, kind: 'sampled', instrumentId: spec.instrumentId, params: { ...(spec.params ?? defaultSampled()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) };
+    p.channels.push(ch);
+  });
+  selectChannel(id);
+  return id;
+}
+
+export function selectChannel(key: string): void {
+  if (session.selectedChannel !== key) setSession({ selectedChannel: key });
+}
+
+export function selectPad(pad: number): void {
+  selectChannel(padNoteKey(pad));
+}
+
+/** Open the piano roll for a channel (the selected one if none is given). */
+export function openPianoRoll(key?: string): void {
+  if (key) selectChannel(key);
+  setSession({ pianoOpen: true });
+}
+
+export function renameChannel(id: string, name: string): void {
+  const n = name.trim().slice(0, 40);
+  if (!n) return;
+  update('Rename channel', (p) => {
+    const c = p.channels.find((x) => x.id === id);
+    if (c) c.name = n;
+  });
+}
+
+export function toggleChannel(id: string, key: 'mute' | 'solo'): void {
+  update(`${key === 'mute' ? 'Mute' : 'Solo'} channel`, (p) => {
+    const c = p.channels.find((x) => x.id === id);
+    if (c) c[key] = !c[key];
+  });
+}
+
+/** Delete an instrument channel and its notes in every pattern. */
+export function deleteChannel(id: string): void {
+  const p0 = history.get();
+  const ch = p0.channels.find((c) => c.id === id);
+  if (!ch || !isInstrument(ch)) return;
+  update(`Delete ${ch.name}`, (p) => {
+    p.channels = p.channels.filter((c) => c.id !== id);
+    for (const pat of p.patterns) delete pat.notes[id];
+  });
+  toast(`Deleted ${ch.name}. Undo (Ctrl+Z) brings it back.`);
+  if (session.selectedChannel === id) selectChannel(activeKey(history.get()));
+}
+
+/** Copy a channel's sound and notes into a new channel. */
+export function duplicateChannel(id: string): void {
+  const p0 = history.get();
+  const ch = p0.channels.find((c) => c.id === id);
+  if (!ch || !isInstrument(ch)) return;
+  if (p0.channels.length >= MAX_CHANNELS) {
+    toast(`A project can have up to ${MAX_CHANNELS} channels.`, 'error');
+    return;
+  }
+  const nid = channelId(p0, ch.name);
+  update(`Duplicate ${ch.name}`, (p) => {
+    const copy = JSON.parse(JSON.stringify(ch)) as InstrumentChannel;
+    copy.id = nid;
+    copy.name = uniqueName(p, ch.name);
+    p.channels.splice(p.channels.findIndex((c) => c.id === id) + 1, 0, copy);
+    for (const pat of p.patterns) {
+      const notes = pat.notes[id];
+      if (notes?.length) pat.notes[nid] = notes.map((n) => ({ ...n, id: `${n.id}-c` }));
+    }
+  });
+  selectChannel(nid);
+}
+
+/**
+ * Load a synth preset: into the selected channel when it is a synth, or as a
+ * new synth channel otherwise (so a piano is never replaced by accident).
+ */
+export function loadSynthPreset(preset: SynthPreset, asNew = false): void {
+  const p0 = history.get();
+  const key = activeKey(p0);
+  const sel = p0.channels.find((c) => c.id === key);
+  if (!asNew && sel?.kind === 'synth') {
+    update(`Load preset ${preset.name}`, (p) => {
+      const c = p.channels.find((x) => x.id === sel.id);
+      if (c?.kind !== 'synth') return;
+      c.synth = { ...preset.params };
+      c.presetName = preset.name;
+      if (preset.reverb !== undefined) c.sends.reverb = preset.reverb;
+    });
+    toast(`Loaded ${preset.name} into ${sel.name}`);
+    return;
+  }
+  addChannel({ kind: 'synth', name: preset.name, params: preset.params, presetName: preset.name, reverb: preset.reverb });
+  toast(`Added ${preset.name} as a new channel`);
+}
+
+/** Add a built-in sampled instrument (piano, guitar...) as a new channel. */
+export function addInstrument(instrumentId: string, name?: string, params?: SampledParams, reverb?: number): void {
+  addChannel({ kind: 'sampled', instrumentId, name, params, presetName: name, reverb });
+  toast(`Added ${name ?? findTonal(instrumentId).name}`);
+}
+
+/** Every built-in synth preset, by id. */
+export function findSynthPreset(id: string): SynthPreset | undefined {
+  return [...STARTER_SYNTHS.presets, ...ATMOSPHERE_SYNTHS.presets].find((x) => x.id === id);
+}
+
+/**
+ * Load a starter set as one undo step: its instruments become new channels,
+ * its drums and notes a new pattern, and the tempo and key are set to match.
+ */
+export function addStarterSet(set: StarterSet): void {
+  const p0 = history.get();
+  if (p0.channels.length + set.parts.length > MAX_CHANNELS) {
+    toast(`Not enough room: a project can have up to ${MAX_CHANNELS} channels.`, 'error');
+    return;
+  }
+  let firstId = '';
+  update(`Add set ${set.name}`, (p) => {
+    const pat = createPattern(set.name, set.steps);
+    pat.swing = set.swing;
+    const drums = p.channels.find((c) => c.kind === 'drums');
+    for (const [soundId, line] of Object.entries(set.drums)) {
+      const pad = drums?.kind === 'drums' ? drums.pads.findIndex((pd) => pd.soundId === soundId) : -1;
+      const row = pad >= 0 ? pad : STARTER_PAD_ORDER.indexOf(soundId);
+      if (row < 0) continue;
+      for (let s = 0; s < set.steps; s++) pat.rows[row][s] = STEP_CHARS[line[s]] ?? 0;
+    }
+    for (const part of set.parts) {
+      let ch: InstrumentChannel | null = null;
+      const common = (name: string, reverb: number | undefined) => ({
+        id: channelId(p, name), name: uniqueName(p, name), volume: 0.7, pan: 0, mute: false, solo: false,
+        eq: defaultEq(), comp: defaultComp(), sends: { reverb: reverb ?? 0.12, delay: 0 },
+      });
+      if ('synth' in part.sound) {
+        const pr = findSynthPreset(part.sound.synth);
+        if (pr) ch = { ...common(pr.name, pr.reverb), kind: 'synth', synth: { ...pr.params }, presetName: pr.name };
+      } else {
+        const id = part.sound.instrument;
+        const pr = INSTRUMENTS.find((x) => x.id === id);
+        if (pr) ch = { ...common(pr.name, pr.reverb), kind: 'sampled', instrumentId: pr.instrumentId, params: { ...pr.params }, presetName: pr.name };
+      }
+      if (!ch) continue;
+      p.channels.push(ch);
+      firstId ||= ch.id;
+      pat.notes[ch.id] = part.notes.map(([pitch, start, len, vel]) => ({
+        id: newId('note'), pitch, start: start * STEP_TICKS, length: len * STEP_TICKS, velocity: vel ?? 100,
+      }));
+    }
+    p.patterns.push(pat);
+    p.currentPatternId = pat.id;
+    p.tempo = set.tempo;
+    p.key = { ...p.key, root: set.key.root, scale: set.key.scale };
+  });
+  if (firstId) selectChannel(firstId);
+  toast(`Added "${set.name}": ${set.parts.length} instruments and a new pattern, at ${set.tempo} BPM. Undo removes it all.`);
+}

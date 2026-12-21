@@ -175,3 +175,44 @@ it is what you'd want for mixing or mastering elsewhere.
 Autosave writes to Veyra's own folder, never over your project file, because
 silently overwriting a file you didn't save is how work gets lost too. It is
 cleared when you save, and when you choose "Quit without saving".
+
+## 21. Many instrument channels, one drum channel (phase 4.5)
+
+Notes are stored per channel in each pattern (`notes: { [channelId]: Note[] }`),
+like FL Studio's channel rack, so one pattern can hold drums, chords and a bass
+line. The drum machine stays one channel with 16 pads (it matches the MPK and
+the step grid); a pad can also have piano roll notes under the key
+`drums:<pad>`, which play the sample pitched (C4 = its own pitch), one voice at
+a time like an 808. Project files are version 5; older files' synth notes move
+to the synth channel when opened.
+
+## 22. Built-in instruments are synthesised multisamples
+
+Recorded pianos and guitars are large (tens to hundreds of MB) and need a
+licence. Veyra instead synthesises one sample every 4 semitones when a channel
+needs it (additive strings for the piano, FM for the electric piano,
+Karplus-Strong plucked strings for guitars and bass, a tuned sine for 808s).
+They are tested to be in tune, cost nothing to download, and are ours to use in
+any song. They won't fool anyone as a concert grand; real sample packs can come
+later (phase 7) through the same sampler.
+
+## 23. Drag and drop draws its own card
+
+The browser's built-in drag and drop can only show a still picture of the item.
+Dragging out of Veyra's browser uses pointer events instead, with a card that
+follows the mouse on a small damped spring so it tilts and settles. Files
+dragged in from Windows Explorer still use normal drag and drop.
+
+## 24. MP3 export uses LAME (lamejs)
+
+MP3 needs an encoder, and Chromium has none built in. `@breezystack/lamejs`
+is LAME compiled to JavaScript: no native code, works offline, loaded only when
+you first export an MP3. It is LGPL-licensed, which is fine for Veyra as a
+personal app; if Veyra were ever sold, it should be swapped or kept as a
+separately loadable module.
+
+## 25. A menu bar drawn by Veyra
+
+The Windows menu bar can't match Veyra's dark design, so the native menu is
+removed and Veyra draws File, Edit, View and Help itself. Every entry calls the
+same action as its keyboard shortcut or button.

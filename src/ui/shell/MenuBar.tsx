@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from 'react';
+import { copyClip, deleteClip, duplicateClip, pasteClip } from '../actions';
+import { addChannelMenuAt } from '../sequencer/ChannelRack';
+import { Glyph, Icon, Logo } from '../components/icons';
+import { bridge } from '../platform';
+import { engine, history, newProject, openProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
+import { openPianoRoll } from '../channels';
+
+/**
+ * The menu bar along the top (File, Edit, View, Help), with undo and redo
+ * beside it. Every entry runs the same action as its shortcut or button.
+ */
+
+interface Entry {
+  label: string;
+  keys?: string;
+  run: () => void;
+  disabled?: boolean;
+  checked?: boolean;
+}
+type Item = Entry | 'sep';
+interface Menu { id: string; label: string; items: () => Item[] }
+
+export function MenuBar() {
+  const meta = useHistoryMeta();
+  const s = useSession();
+  const [open, setOpen] = useState<string | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!bar.current?.contains(e.target as Node)) setOpen(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', key); };
+  }, [open]);
+
+  const dock = (d: typeof s.dock) => () => setSession({ dock: d });
+  const menus: Menu[] = [
+    {
+      id: 'file', label: 'File', items: () => [
+        { label: 'New project', keys: 'Ctrl+N', run: newProject },
+        { label: 'Open...', keys: 'Ctrl+O', run: () => void openProject() },
+        'sep',
+        { label: 'Save', keys: 'Ctrl+S', run: () => void saveProject(false) },
+        { label: 'Save as...', keys: 'Ctrl+Shift+S', run: () => void saveProject(true) },
+        'sep',
+        { label: 'Export audio (WAV or MP3)...', keys: 'Ctrl+E', run: () => setSession({ exportOpen: true }) },
+        ...(bridge ? ['sep' as const, { label: 'Exit', keys: 'Alt+F4', run: () => window.close() }] : []),
+      ],
+    },
+    {
+      id: 'edit', label: 'Edit', items: () => [
+        { label: meta.canUndo ? `Undo ${meta.undoLabel?.toLowerCase() ?? ''}` : 'Undo', keys: 'Ctrl+Z', run: () => history.undo(), disabled: !meta.canUndo },
+        { label: meta.canRedo ? `Redo ${meta.redoLabel?.toLowerCase() ?? ''}` : 'Redo', keys: 'Ctrl+Y', run: () => history.redo(), disabled: !meta.canRedo },
+        'sep',
+        { label: 'Copy clip', keys: 'Ctrl+C', run: () => { if (session.selectedClip) copyClip(session.selectedClip); }, disabled: !s.selectedClip },
+        { label: 'Paste clip', keys: 'Ctrl+V', run: pasteClip },
+        { label: 'Duplicate clip', keys: 'Ctrl+D', run: () => { if (session.selectedClip) duplicateClip(session.selectedClip); }, disabled: !s.selectedClip },
+        { label: 'Delete clip', keys: 'Del', run: () => { if (session.selectedClip) deleteClip(session.selectedClip); }, disabled: !s.selectedClip },
+        'sep',
+        { label: 'Add channel...', run: () => { const r = bar.current!.getBoundingClientRect(); addChannelMenuAt(r.left + 60, r.bottom + 4); } },
+      ],
+    },
+    {
+      id: 'view', label: 'View', items: () => [
+        { label: 'Piano roll', keys: 'F7', run: () => (s.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll()), checked: s.pianoOpen },
+        'sep',
+        { label: 'Channel rack', keys: 'F6', run: dock('rack'), checked: s.dock === 'rack' },
+        { label: 'Instruments', run: dock('instruments'), checked: s.dock === 'instruments' },
+        { label: 'Mixer', keys: 'F9', run: dock('mixer'), checked: s.dock === 'mixer' },
+        { label: 'MIDI', run: dock('midi'), checked: s.dock === 'midi' },
+        'sep',
+        { label: 'Metronome', keys: 'M', run: () => setSession({ metronome: !session.metronome }), checked: s.metronome },
+        { label: 'Stop all sound', keys: 'Esc', run: () => engine?.panic() },
+      ],
+    },
+    {
+      id: 'help', label: 'Help', items: () => [
+        { label: 'Keyboard shortcuts', keys: 'F1', run: () => setSession({ help: 'shortcuts' }) },
+        ...(bridge?.updates ? [{ label: 'Check for updates', run: () => void bridge!.updates.check() }] : []),
+        'sep',
+        { label: 'About Veyra', run: () => setSession({ help: 'about' }) },
+      ],
+    },
+  ];
+
+  return (
+    <nav className="menubar" ref={bar} aria-label="Menu bar">
+      <span className="menubar-logo"><Logo size={16} /><b>Veyra</b></span>
+      {menus.map((m) => (
+        <div key={m.id} className="menubar-menu">
+          <button
+            className={`menubar-btn${open === m.id ? ' open' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={open === m.id}
+            onPointerDown={(e) => { e.preventDefault(); setOpen(open === m.id ? null : m.id); }}
+            onPointerEnter={() => { if (open && open !== m.id) setOpen(m.id); }}
+            data-testid={`menu-${m.id}`}
+          >{m.label}</button>
+          {open === m.id && (
+            <div className="menubar-drop" role="menu">
+              {m.items().map((it, i) => it === 'sep'
+                ? <div key={`sep-${i}`} className="menu-sep" />
+                : (
+                  <button
+                    key={it.label}
+                    role="menuitem"
+                    disabled={it.disabled}
+                    onClick={() => { setOpen(null); it.run(); }}
+                  >
+                    <span className="check">{it.checked ? '✓' : ''}</span>
+                    <span className="label">{it.label}</span>
+                    {it.keys && <span className="keys">{it.keys}</span>}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="menubar-sep" />
+      <button className="icon-btn" title={meta.canUndo ? `Undo ${meta.undoLabel?.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo" disabled={!meta.canUndo} onClick={() => history.undo()}><Icon.undo /></button>
+      <button className="icon-btn" title={meta.canRedo ? `Redo ${meta.redoLabel?.toLowerCase()} (Ctrl+Y)` : 'Nothing to redo'} aria-label="Redo" disabled={!meta.canRedo} onClick={() => history.redo()}><Icon.redo /></button>
+      <span className="menubar-title">{s.filePath ? s.filePath.split(/[\\/]/).pop() : 'Untitled'}{meta.dirty ? ' *' : ''}</span>
+    </nav>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['Space', 'Play / pause'],
+  ['R', 'Record'],
+  ['L', 'Loop on/off'],
+  ['M', 'Metronome on/off'],
+  ['F7', 'Piano roll'],
+  ['F6 / F9', 'Channel rack / Mixer'],
+  ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+  ['Ctrl+N / O / S', 'New / open / save'],
+  ['Ctrl+E', 'Export audio'],
+  ['Ctrl+C / V / D', 'Copy / paste / duplicate the selected clip'],
+  ['Delete', 'Delete the selected clip or notes'],
+  ['Esc', 'Stop all sound, cancel MIDI learn'],
+  ['Piano roll: Ctrl+A', 'Select every note'],
+  ['Piano roll: arrows', 'Move notes up/down (Shift: an octave)'],
+  ['Piano roll: Alt+scroll', 'Note velocity'],
+];
+
+/** Help dialogs: keyboard shortcuts and About. */
+export function HelpDialog() {
+  const s = useSession();
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => { if (bridge) void bridge.version().then(setVersion); }, []);
+  if (!s.help) return null;
+  const close = () => setSession({ help: null });
+  return (
+    <div className="modal-back" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal" role="dialog" aria-label={s.help === 'about' ? 'About Veyra' : 'Keyboard shortcuts'} onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+        {s.help === 'about' ? (
+          <>
+            <div className="about-head"><Logo size={36} /><div><h2>Veyra</h2><p className="note">Flow of Sound. {version ? `Version ${version}.` : ''}</p></div></div>
+            <p className="note" style={{ fontSize: 12 }}>
+              A music studio for making beats, melodies and full songs. Every built-in sound, instrument and pattern was made for Veyra and is free to use in your music.
+            </p>
+          </>
+        ) : (
+          <>
+            <h2><Glyph name="help" size={16} /> Keyboard shortcuts</h2>
+            <table className="table shortcuts"><tbody>
+              {SHORTCUTS.map(([k, what]) => <tr key={k}><td className="strong num">{k}</td><td>{what}</td></tr>)}
+            </tbody></table>
+          </>
+        )}
+        <div className="actions"><button className="btn on" autoFocus onClick={close}>Close</button></div>
+      </div>
+    </div>
+  );
+}

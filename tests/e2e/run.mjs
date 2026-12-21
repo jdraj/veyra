@@ -96,6 +96,7 @@ await check('play moves the playhead; stop returns to the start', async () => {
 
 await check('tempo can be typed and undone', async () => {
   const input = page.getByLabel('Tempo');
+  await input.click(); // a click without dragging lets you type
   await input.fill('140');
   await input.press('Enter');
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 140);
@@ -103,6 +104,44 @@ await check('tempo can be typed and undone', async () => {
   await page.keyboard.press('Control+z');
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 120);
   await page.waitForFunction(() => document.querySelector('[aria-label="Tempo"]').value === '120', null, { timeout: 1000 });
+});
+
+await check('tempo: drag the number up and down', async () => {
+  const box = await page.getByLabel('Tempo').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 30, { steps: 6 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 130);
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 120);
+});
+
+await check('top bar: time in white above the bar/beat position', async () => {
+  const order = await page.getByTestId('position').evaluate((el) => [...el.children].map((c) => c.className));
+  assert.deepEqual(order, ['time', 'bars']);
+  const color = await page.locator('.position .time').evaluate((el) => getComputedStyle(el).color);
+  assert.equal(color, 'rgb(244, 244, 247)');
+});
+
+await check('menu bar: Edit has undo, File opens export, Help shows shortcuts', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('Change tempo', (p) => { p.tempo = 121; }));
+  await page.getByTestId('menu-edit').click();
+  const undo = page.getByRole('menuitem', { name: /^Undo change tempo/ });
+  await undo.waitFor();
+  await page.screenshot({ path: 'test-results/menu.png' });
+  await undo.click();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().tempo), 120);
+  await page.getByTestId('menu-file').click();
+  await page.getByRole('menuitem', { name: /Export audio/ }).click();
+  await page.getByTestId('export-dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('export-dialog').waitFor({ state: 'detached' });
+  await page.getByTestId('menu-help').click();
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).waitFor();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 });
 
 await check('the MPK mini is detected with its profile', async () => {
@@ -246,7 +285,8 @@ await check('browser: groups collapse and expand', async () => {
 });
 
 await check('browser: loading a synth preset sets the synth', async () => {
-  await page.getByRole('button', { name: /^Bass/ }).click();
+  await page.getByTestId('group-synths').click();
+  await page.getByTestId('group-synths/Bass').click();
   await page.getByTestId('preset/sub-bass').hover();
   await page.getByTestId('preset/sub-bass/load').click();
   const synth = await page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.kind === 'synth'));
@@ -275,7 +315,7 @@ await check('synth notes from the piano roll play on time (offline render)', asy
   const onset = await page.evaluate(async () => {
     const v = window.__veyra;
     const p = v.createDefaultProject();
-    p.patterns[0].notes.push({ id: 'n1', pitch: 60, start: 960, length: 480, velocity: 110 });
+    (p.patterns[0].notes.synth ??= []).push({ id: 'n1', pitch: 60, start: 960, length: 480, velocity: 110 });
     const buf = await v.renderOffline(p, { seconds: 1.2, sampleRate: 48000, kit: v.kit });
     const d = buf.getChannelData(0);
     let first = -1, peakAfterEnd = 0;
@@ -291,16 +331,18 @@ await check('synth notes from the piano roll play on time (offline render)', asy
 });
 
 await check('piano roll: click adds a note, drag moves it, right-click deletes it', async () => {
-  await page.getByRole('tab', { name: 'Piano Roll' }).click();
+  await page.getByTestId('piano-roll-button').click();
+  await page.getByTestId('piano-window').waitFor();
+  await page.waitForTimeout(250); // let the window's opening animation finish
   const grid = page.getByTestId('piano-grid');
   await grid.waitFor();
-  const before = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.length; });
+  const before = await page.evaluate(() => { const p = window.__veyra.history.get(); return (p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []).length; });
   const box = await grid.boundingBox();
   const scroll = await page.getByTestId('piano-roll').boundingBox();
   // The middle of a row in the visible part of the roll, 3 steps in.
   const x = box.x + 26 * 2 + 5, y = box.y + Math.ceil((scroll.y + 60 - box.y) / 13) * 13 + 6;
   await page.mouse.click(x, y);
-  let notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  let notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []; });
   assert.equal(notes.length, before + 1);
   const added = notes[notes.length - 1];
   assert.equal(added.start, 480);
@@ -309,16 +351,16 @@ await check('piano roll: click adds a note, drag moves it, right-click deletes i
   await page.mouse.down();
   await page.mouse.move(x + 3 + 26, y - 13, { steps: 4 });
   await page.mouse.up();
-  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []; });
   const moved = notes.find((n) => n.id === added.id);
   assert.equal(moved.start, 720);
   assert.equal(moved.pitch, added.pitch + 1);
   await page.screenshot({ path: 'test-results/piano-roll.png' });
   await page.mouse.click(x + 26 + 4, y - 13, { button: 'right' });
-  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []; });
   assert.equal(notes.length, before);
   await page.keyboard.press('Control+z');
-  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []; });
   assert.equal(notes.length, before + 1);
 });
 
@@ -335,14 +377,14 @@ await check('snap to scale keeps new notes in key', async () => {
   const scroll = await page.getByTestId('piano-roll').boundingBox();
   const top = box.y + Math.ceil((scroll.y + 20 - box.y) / 13) * 13 + 6;
   for (let r = 0; r < 12; r++) await page.mouse.click(box.x + 26 * 8 + 5, top + r * 13);
-  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.filter((n) => n.start === 1920); });
+  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return (p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []).filter((n) => n.start === 1920); });
   assert.ok(notes.length >= 7, `only ${notes.length} notes`);
   for (const n of notes) assert.ok([0, 2, 4, 5, 7, 9, 11].includes(n.pitch % 12), `pitch ${n.pitch} is not in C major`);
   await page.evaluate(() => window.__veyra.history.apply('k', (p) => { p.key.snapToScale = false; }));
 });
 
 await check('record keys: notes played over the loop land in the piano roll', async () => {
-  await page.evaluate(() => window.__veyra.history.apply('clear', (p) => { p.patterns.find((x) => x.id === p.currentPatternId).notes = []; }));
+  await page.evaluate(() => window.__veyra.history.apply('clear', (p) => { p.patterns.find((x) => x.id === p.currentPatternId).notes = {}; }));
   await page.getByRole('button', { name: 'Record' }).click();
   await page.keyboard.press('Space');
   await page.waitForTimeout(300);
@@ -354,12 +396,13 @@ await check('record keys: notes played over the loop land in the piano roll', as
   await page.keyboard.press('Space'); // stop while the key is held: the note still lands
   await page.getByRole('button', { name: 'Record' }).click();
   await page.evaluate(() => window.__midiSend([0x80, 70, 0]));
-  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes; });
+  const notes = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).notes.synth ?? []; });
   assert.equal(notes.length, 2, JSON.stringify(notes));
   const g = notes.find((n) => n.pitch === 67);
   assert.ok(g && g.start % 240 === 0 && g.length >= 240, JSON.stringify(g));
   assert.ok(Math.abs(g.velocity - 100) <= 1);
   await page.locator('.roll-preview, [data-testid="piano-grid"]').first().waitFor();
+  await page.getByLabel('Close piano roll').click();
 });
 
 await check('MIDI clock out: 24 pulses per beat, with start and stop', async () => {
@@ -447,7 +490,7 @@ await check('reverb send leaves a tail after the note ends', async () => {
     const v = window.__veyra;
     const tail = async (send) => {
       const p = v.createDefaultProject();
-      p.patterns[0].notes.push({ id: 'n', pitch: 60, start: 0, length: 240, velocity: 120 });
+      (p.patterns[0].notes.synth ??= []).push({ id: 'n', pitch: 60, start: 0, length: 240, velocity: 120 });
       p.channels[1].sends.reverb = send;
       p.fx.reverb.decay = 2;
       const b = await v.renderOffline(p, { seconds: 1.6, musicSeconds: 0.3, sampleRate: 48000, kit: v.kit });
@@ -525,6 +568,167 @@ await check('timeline: resize a clip to repeat it, duplicate and delete with the
   await page.keyboard.press('Delete');
   clips = await page.evaluate(() => window.__veyra.history.get().clips);
   assert.equal(clips.length, 1);
+});
+
+await check('channels: add a piano from the rack; MPK keys play the selected channel', async () => {
+  await page.getByRole('tab', { name: 'Channel Rack' }).click();
+  await page.getByTestId('add-channel').click();
+  await page.getByRole('menuitem', { name: 'Grand Piano' }).click();
+  const id = await page.evaluate(() => window.__veyra.session.selectedChannel);
+  const ch = await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i), id);
+  assert.equal(ch.kind, 'sampled');
+  assert.equal(ch.instrumentId, 'piano');
+  await page.getByTestId(`channel-${id}`).waitFor();
+  await page.evaluate(() => window.__midiSend([0x90, 60, 110]));
+  await page.waitForFunction((i) => window.__veyra.engine.meters().channels[i] > 0.01, id, { timeout: 2000 });
+  await page.evaluate(() => window.__midiSend([0x80, 60, 0]));
+  // Mute light on the row.
+  await page.getByLabel(`${ch.name} on`).click();
+  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i).mute, id), true);
+  await page.getByLabel(`${ch.name} on`).click();
+});
+
+await check('piano roll follows the selected channel, including a drum sound', async () => {
+  const pianoId = await page.evaluate(() => window.__veyra.session.selectedChannel);
+  await page.keyboard.press('F7');
+  await page.getByTestId('piano-window').waitFor();
+  await page.waitForTimeout(250);
+  assert.equal(await page.getByLabel('Channel').inputValue(), pianoId);
+  await page.getByLabel('Channel').selectOption('drums:4');
+  const grid = page.getByTestId('piano-grid');
+  const box = await grid.boundingBox();
+  const scroll = await page.getByTestId('piano-roll').boundingBox();
+  await page.mouse.click(box.x + 5, box.y + Math.ceil((scroll.y + 40 - box.y) / 13) * 13 + 6);
+  const keys = await page.evaluate(() => { const p = window.__veyra.history.get(); return Object.keys(p.patterns.find((x) => x.id === p.currentPatternId).notes); });
+  assert.ok(keys.includes('drums:4'), keys.join());
+  await page.screenshot({ path: 'test-results/piano-window.png' });
+  // A drum sound in the piano roll plays at the note's pitch: an octave up is twice the frequency, so it ends in half the time.
+  const lens = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const len = async (pitch) => {
+      const p = v.createDefaultProject();
+      p.channels[0].sends.reverb = 0;
+      p.patterns[0].notes = { 'drums:4': [{ id: 'a', pitch, start: 0, length: 3840, velocity: 120 }] };
+      const b = await v.renderOffline(p, { seconds: 2, sampleRate: 48000, kit: v.kit });
+      const d = b.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.001) last = i;
+      return last;
+    };
+    return [await len(60), await len(72)];
+  });
+  assert.ok(lens[1] < lens[0] * 0.65 && lens[1] > lens[0] * 0.35, `808 at C4 lasts ${lens[0]}, at C5 ${lens[1]}`);
+  await page.getByLabel('Close piano roll').click();
+});
+
+await check('drag a preset from the browser onto the rack: the ghost sways and a channel is added', async () => {
+  const before = await page.evaluate(() => window.__veyra.history.get().channels.length);
+  await page.getByLabel('Search the browser').fill('nebula');
+  const item = page.getByTestId('preset/nebula-pad');
+  const from = await item.boundingBox();
+  const rack = await page.getByTestId('rack').boundingBox();
+  await page.mouse.move(from.x + 30, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + 30, { steps: 3 });
+  await page.getByTestId('drag-ghost').waitFor();
+  // Move sideways quickly: the card tilts.
+  await page.mouse.move(rack.x + 400, rack.y + 40, { steps: 5 });
+  await page.waitForTimeout(40);
+  const angle = await page.getByTestId('drag-ghost').evaluate((el) => Number(/rotate\((-?[\d.]+)deg\)/.exec(el.style.transform)?.[1] ?? 0));
+  await page.screenshot({ path: 'test-results/drag.png' });
+  assert.ok(Math.abs(angle) > 1, `ghost angle ${angle}`);
+  await page.mouse.move(rack.x + 300, rack.y + 30, { steps: 3 });
+  await page.mouse.up();
+  await page.getByTestId('drag-ghost').waitFor({ state: 'detached' });
+  const after = await page.evaluate(() => window.__veyra.history.get().channels);
+  assert.equal(after.length, before + 1);
+  assert.equal(after.at(-1).presetName, 'Nebula Pad');
+  await page.getByLabel('Search the browser').fill('');
+});
+
+await check('starter set: adds its instruments and a pattern that plays every part', async () => {
+  await page.getByTestId('set/lofi-sunday').click();
+  const p = await page.evaluate(() => window.__veyra.history.get());
+  assert.equal(p.tempo, 80);
+  const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+  assert.equal(pat.name, 'Lo-fi Sunday');
+  const parts = Object.keys(pat.notes);
+  assert.equal(parts.length, 2);
+  for (const k of parts) assert.ok(p.channels.some((c) => c.id === k), k);
+  // Render it: every part is heard.
+  const levels = await page.evaluate(async (keys) => {
+    const v = window.__veyra;
+    const out = {};
+    for (const k of keys) {
+      const p = structuredClone(v.history.get());
+      for (const c of p.channels) c.mute = c.id !== k;
+      const b = await v.renderOffline(p, { seconds: 3, sampleRate: 44100, kit: v.kit });
+      const d = b.getChannelData(0);
+      let m = 0;
+      for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+      out[k] = m;
+    }
+    return out;
+  }, parts);
+  for (const k of parts) assert.ok(levels[k] > 0.02, `${k} peak ${levels[k]}`);
+  await page.screenshot({ path: 'test-results/starter-set.png' });
+});
+
+await check('drag a beat onto the timeline: it lands where you drop it', async () => {
+  await page.getByTestId('group-beats').click();
+  const item = page.getByTestId('beat/house');
+  await item.scrollIntoViewIfNeeded();
+  const from = await item.boundingBox();
+  const tl = await page.getByTestId('timeline').boundingBox();
+  const before = await page.evaluate(() => window.__veyra.history.get().clips.length);
+  await page.mouse.move(from.x + 30, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(tl.x + 250, tl.y + 36 + 2 * 40 + 20, { steps: 8 });
+  await page.mouse.up();
+  const clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, before + 1);
+  assert.equal(clips.at(-1).lane, 2);
+  await page.getByTestId('group-beats').click();
+});
+
+await check('timeline tracks: mute a track and its clips stop playing', async () => {
+  await page.getByTestId('track-3-mute').click();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().tracks[2].mute), true);
+  await page.screenshot({ path: 'test-results/tracks.png' });
+  await page.getByTestId('track-3-mute').click();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().tracks[2].mute), false);
+});
+
+await check('the Essentials kit is loaded and its sounds can go on a pad', async () => {
+  const n = await page.evaluate(() => [...window.__veyra.kit.sounds.values()].filter((s) => s.kitId === 'veyra-essentials').length);
+  assert.ok(n >= 30, `${n} essentials sounds`);
+  await page.getByTestId('group-drums/Kicks').click();
+  await page.getByTestId('sound/ess-kick-punch').click(); // preview
+  const from = await page.getByTestId('sound/ess-kick-punch').boundingBox();
+  const to = await page.getByTestId('rack-name-1').boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + 12, { steps: 8 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().channels[0].pads[0].soundId), 'ess-kick-punch');
+});
+
+await check('export: MP3', async () => {
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('Control+e');
+  await page.getByTestId('export-dialog').waitFor();
+  await page.getByLabel('What').selectOption('pattern');
+  await page.getByLabel('Loops').selectOption('1');
+  await page.getByTestId('format-mp3').click();
+  await page.getByLabel('Quality').selectOption('192');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-run').click()]);
+  assert.match(dl.suggestedFilename(), /\.mp3$/);
+  const path = 'test-results/export.mp3';
+  await dl.saveAs(path);
+  const b = readFileSync(path);
+  assert.equal(b[0], 0xff);
+  assert.equal(b[1] & 0xe0, 0xe0);
+  assert.ok(b.length > 20000, `${b.length} bytes`);
 });
 
 await check('autosave: unsaved work comes back after Veyra closes unexpectedly', async () => {

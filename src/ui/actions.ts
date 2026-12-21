@@ -1,11 +1,13 @@
-import { clipLength, createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Project } from '../project/model';
-import { STEP_CHARS, type BeatSet, type SynthPreset } from '../packs/types';
+import { allNotes, clipLength, createPattern, currentPattern, newId, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
+import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
 import { secondsPerTick } from '../engine/transport/timing';
-import { addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
+import { activeKey, addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
 import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
 import { openMenu } from './components/ContextMenu';
+import { useDropTarget } from './components/drag';
+import { useState } from 'react';
 
 /** Every edit the channel rack, browser and timeline can make, as undoable actions. */
 
@@ -87,7 +89,8 @@ export function addNote(note: Omit<Note, 'id'>, mergeKey?: string): string {
     const x = currentPattern(p);
     const len = patternTicks(x);
     if (note.start < 0 || note.start >= len) return;
-    x.notes.push({ ...note, id, pitch: fitPitch(p, note.pitch), length: Math.max(1, Math.min(note.length, len - note.start)) });
+    const key = activeKey(p);
+    (x.notes[key] ??= []).push({ ...note, id, pitch: fitPitch(p, note.pitch), length: Math.max(1, Math.min(note.length, len - note.start)) });
   }, { mergeKey });
   return id;
 }
@@ -98,7 +101,7 @@ export function patchNotes(patches: { id: string; start?: number; pitch?: number
     const x = currentPattern(p);
     const len = patternTicks(x);
     for (const pt of patches) {
-      const n = x.notes.find((y) => y.id === pt.id);
+      const n = allNotes(x).find((y) => y.id === pt.id);
       if (!n) continue;
       if (pt.pitch !== undefined) n.pitch = fitPitch(p, pt.pitch);
       if (pt.start !== undefined) n.start = Math.max(0, Math.min(len - 1, Math.round(pt.start)));
@@ -113,12 +116,21 @@ export function deleteNotes(ids: string[]): void {
   if (!ids.length) return;
   update(ids.length > 1 ? 'Delete notes' : 'Delete note', (p) => {
     const x = currentPattern(p);
-    x.notes = x.notes.filter((n) => !ids.includes(n.id));
+    for (const k in x.notes) x.notes[k] = x.notes[k].filter((n) => !ids.includes(n.id));
+    pruneNotes(x);
   });
 }
 
+/** Drop empty note lists so saved files stay tidy. */
+function pruneNotes(x: Pattern): void {
+  for (const k in x.notes) if (!x.notes[k].length) delete x.notes[k];
+}
+
 export function clearNotes(): void {
-  update('Clear notes', (p) => { currentPattern(p).notes = []; });
+  update('Clear notes', (p) => {
+    const x = currentPattern(p);
+    delete x.notes[activeKey(p)];
+  });
 }
 
 export function quantizePatternNotes(): void {
@@ -128,7 +140,8 @@ export function quantizePatternNotes(): void {
   }
   update('Quantize notes', (p) => {
     const x = currentPattern(p);
-    x.notes = quantizeNotes(x.notes, patternTicks(x), session.noteGrid);
+    const key = activeKey(p);
+    if (x.notes[key]) x.notes[key] = quantizeNotes(x.notes[key], patternTicks(x), session.noteGrid);
   });
 }
 
@@ -166,17 +179,6 @@ export function addBeatSet(beat: BeatSet): void {
   toast(`Added "${beat.name}" as a new pattern. It was made at ${beat.tempo} BPM.`);
 }
 
-export function loadSynthPreset(preset: SynthPreset): void {
-  update(`Load preset ${preset.name}`, (p) => {
-    const synth = p.channels.find((c) => c.kind === 'synth');
-    if (synth?.kind === 'synth') {
-      synth.synth = { ...preset.params };
-      synth.presetName = preset.name;
-    }
-  });
-  toast(`Loaded ${preset.name} into the synth`);
-}
-
 // ---------- recording ----------
 
 /** While recording in pattern mode, a pad hit lands on the nearest step of the current pattern. */
@@ -190,7 +192,7 @@ export function recordPadHit(pad: number, velocity: number): void {
 }
 
 /** Keys being held while recording: where they went down and when. */
-const held = new Map<number, { start: number; at: number; velocity: number; patternId: string }>();
+const held = new Map<number, { start: number; at: number; velocity: number; patternId: string; key: string }>();
 
 function recording(): boolean {
   return session.recording && !!engine?.isPlaying && engine.playMode === 'pattern';
@@ -202,7 +204,7 @@ export function recordNote(note: number, velocity: number, on: boolean): void {
     if (!recording()) return;
     const p = history.get();
     const x = currentPattern(p);
-    held.set(note, { start: engine!.position % patternTicks(x), at: engine!.ctx.currentTime, velocity, patternId: x.id });
+    held.set(note, { start: engine!.position % patternTicks(x), at: engine!.ctx.currentTime, velocity, patternId: x.id, key: activeKey(p) });
     return;
   }
   finishNote(note);
@@ -222,8 +224,9 @@ function finishNote(note: number): void {
     const y = d.patterns.find((z) => z.id === h.patternId);
     if (!y) return;
     // Overdub: a new note on the same key and start replaces the old one.
-    y.notes = y.notes.filter((n) => !(n.pitch === note && n.start === q.start));
-    y.notes.push({ id: newId('note'), pitch: note, start: q.start, length: Math.min(q.length, len - q.start), velocity: Math.max(1, Math.round(h.velocity * 127)) });
+    const list = (y.notes[h.key] ?? []).filter((n) => !(n.pitch === note && n.start === q.start));
+    y.notes[h.key] = list;
+    list.push({ id: newId('note'), pitch: note, start: q.start, length: Math.min(q.length, len - q.start), velocity: Math.max(1, Math.round(h.velocity * 127)) });
   }, { mergeKey: `record-${recordTake}` });
 }
 
@@ -397,6 +400,16 @@ export function padDropHandlers(pad: number, setOver: (v: boolean) => void) {
       else if (e.dataTransfer.files.length) void importSamples([...e.dataTransfer.files], pad);
     },
   };
+}
+
+/**
+ * A pad or channel rack row as a drop target: sounds dragged from the browser,
+ * or audio files dropped from Windows Explorer.
+ */
+export function usePadDrop(pad: number): { over: boolean; props: Record<string, unknown> } {
+  const [fileOver, setFileOver] = useState(false);
+  const target = useDropTarget((p) => p.kind === 'sound', (p) => { if (p.kind === 'sound') assignPadSound(pad, p.soundId); });
+  return { over: fileOver || target.over, props: { ...target.props, ...padDropHandlers(pad, setFileOver) } };
 }
 
 /** Right-click menu for a pad or a channel rack row. */

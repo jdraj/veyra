@@ -125,6 +125,16 @@ export class ChannelStrip {
     this.sendDelay.gain.setTargetAtTime(delay, t, SMOOTH);
   }
 
+  /** Take the strip out of the mix (its channel was deleted). */
+  dispose(): void {
+    const t = this.ctx.currentTime;
+    this.muteGain.gain.setTargetAtTime(0, t, 0.005);
+    // Disconnect a moment later so a sound that is still ringing fades instead of clicking.
+    const off = () => { this.output.disconnect(); this.sendReverb.disconnect(); this.sendDelay.disconnect(); };
+    if (typeof setTimeout === 'function' && 'close' in this.ctx) setTimeout(off, 60);
+    else off();
+  }
+
   /** Peak level (linear) since the last call, with a gentle fall-off for display. */
   readPeak(): number {
     this.analyser.getFloatTimeDomainData(this.samples);

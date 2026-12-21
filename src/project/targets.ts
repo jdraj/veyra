@@ -1,5 +1,5 @@
 import { clampTempo } from '../engine/transport/timing';
-import { findChannel, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
+import { defaultSampled, findChannel, type Channel, type Project, type SampledParams, type SynthChannel, type SynthParams } from './model';
 
 /**
  * Every continuous control in Veyra (on-screen knob or hardware knob) points
@@ -44,6 +44,14 @@ const SYNTH_PARAMS: Record<SynthKey, { label: string; map: { to(n: number): numb
   sustain: { label: 'Sustain', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
   release: { label: 'Release', map: expMap(0.01, 4), fmt: fmtSec },
   detune: { label: 'Detune', map: linMap(0, 50), fmt: (v) => `${v.toFixed(0)} ct` },
+  lfoRate: { label: 'LFO rate', map: expMap(0.05, 10), fmt: (v) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)} Hz` },
+  lfoDepth: { label: 'LFO depth', map: linMap(0, 1), fmt: (v) => `${Math.round(v * 100)}%` },
+};
+
+const SAMPLED_PARAMS: Record<keyof SampledParams, { label: string; map: { to(n: number): number; from(v: number): number }; fmt(v: number): string }> = {
+  attack: { label: 'Attack', map: expMap(0.001, 2), fmt: fmtSec },
+  release: { label: 'Release', map: expMap(0.01, 6), fmt: fmtSec },
+  tone: { label: 'Tone', map: expMap(300, 20000), fmt: fmtHz },
 };
 
 const fmtGainDb = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
@@ -176,6 +184,21 @@ export function getTarget(id: string): ControlTarget | undefined {
         const s = synthOf(p, chId);
         return s ? def.fmt(s.synth[key as SynthKey]) : '';
       },
+    };
+  }
+  m = /^inst:([\w-]+)\.(attack|release|tone)$/.exec(id);
+  if (m) {
+    const [, chId, key] = m;
+    const def = SAMPLED_PARAMS[key as keyof SampledParams];
+    const of = (p: Project) => {
+      const c = findChannel(p, chId);
+      return c && c.kind === 'sampled' ? c : undefined;
+    };
+    return {
+      id, label: `Instrument ${def.label.toLowerCase()}`, defaultNorm: def.map.from(defaultSampled()[key as keyof SampledParams]),
+      get: (p) => { const c = of(p); return c ? def.map.from(c.params[key as keyof SampledParams]) : 0; },
+      set: (p, n) => { const c = of(p); if (c) c.params[key as keyof SampledParams] = def.map.to(n); },
+      format: (p) => { const c = of(p); return c ? def.fmt(c.params[key as keyof SampledParams]) : ''; },
     };
   }
   m = /^pattern:([\w-]+)\.swing$/.exec(id);
