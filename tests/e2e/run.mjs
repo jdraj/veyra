@@ -588,6 +588,63 @@ await check('channels: add a piano from the rack; MPK keys play the selected cha
   await page.getByLabel(`${ch.name} on`).click();
 });
 
+await check('copy and paste a clip: it lands at the start of the next bar on the right; right-click deletes', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    p.clips = [{ id: 'clip-c', patternId: 'pat-1', lane: 3, start: 0, length: 960 * 5 }];
+    p.timeSignature = { numerator: 4, denominator: 4 };
+  }));
+  await page.evaluate(() => window.__veyra.setSession({ selectedClip: 'clip-c' }));
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  let clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 2);
+  assert.equal(clips[1].start, 3840 * 2, 'first paste: bar 3, right after the clip that ends mid bar 2');
+  assert.equal(clips[1].lane, 3);
+  await page.keyboard.press('Control+v');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips[2].start, 3840 * 4, 'second paste goes after the first');
+  await page.keyboard.press('Control+d');
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips[3].start, 3840 * 6, 'duplicate also lands on the next bar');
+  // Right-click a clip: it is deleted straight away, no menu.
+  const box = await page.getByTestId('timeline').boundingBox();
+  await page.mouse.click(box.x + 30, box.y + 36 + 3 * 40 + 20, { button: 'right' });
+  clips = await page.evaluate(() => window.__veyra.history.get().clips);
+  assert.equal(clips.length, 3);
+  assert.ok(!clips.some((c) => c.id === 'clip-c'));
+  assert.equal(await page.getByRole('menu').count(), 0);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.evaluate(() => window.__veyra.history.get().clips.length), 4);
+});
+
+await check('channel rack right-click: removes a step, clears a drum sound, deletes a channel; F2 renames', async () => {
+  await page.getByRole('tab', { name: 'Channel Rack' }).click();
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+    pat.rows[0][0] = 100; pat.rows[0][4] = 100; pat.rows[1][2] = 100;
+  }));
+  const rows = () => page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).rows; });
+  await page.getByTestId('step-1-5').click({ button: 'right' });
+  assert.equal((await rows())[0][4], 0);
+  assert.equal((await rows())[0][0], 100);
+  assert.equal(await page.getByRole('menu').count(), 0);
+  await page.getByTestId('rack-name-2').click({ button: 'right' });
+  assert.ok((await rows())[1].every((v) => v === 0));
+  assert.equal((await rows())[0][0], 100, 'other sounds untouched');
+  // F2 renames the selected instrument channel.
+  await page.getByTestId('add-channel').click();
+  await page.getByRole('menuitem', { name: 'Grand Piano' }).click();
+  const id = await page.evaluate(() => window.__veyra.session.selectedChannel);
+  await page.keyboard.press('F2');
+  const input = page.getByLabel('Channel name');
+  await input.fill('Keys');
+  await input.press('Enter');
+  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i).name, id), 'Keys');
+  await page.getByTestId(`channel-name-${id}`).click({ button: 'right' });
+  assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.some((c) => c.id === i), id), false);
+  assert.equal(await page.getByRole('menu').count(), 0);
+});
+
 await check('piano roll follows the selected channel, including a drum sound', async () => {
   const pianoId = await page.evaluate(() => window.__veyra.session.selectedChannel);
   await page.keyboard.press('F7');

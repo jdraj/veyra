@@ -12,7 +12,7 @@ import { Mixer } from '../mixer/Mixer';
 import { ExportDialog } from '../export/ExportDialog';
 import { copyClip, deleteClip, duplicateClip, pasteClip, setRecording } from '../actions';
 import { bridge } from '../platform';
-import { checkAutosave, engine, history, midi, newProject, openProject, restoreAutosave, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
+import { checkAutosave, engine, history, midi, newProject, session as live, openProject, restoreAutosave, saveProject, setSession, startAudio, update, useSession, useToasts } from '../state';
 import { Toolbar } from '../transport/Toolbar';
 import { StatusBar } from './StatusBar';
 import { HelpDialog, MenuBar } from './MenuBar';
@@ -45,6 +45,12 @@ export function App() {
       if (e.key === 'F8') { e.preventDefault(); setSession({ shaperOpen: !session.shaperOpen }); return; }
       if (e.key === 'F6') { e.preventDefault(); setSession({ dock: 'rack' }); return; }
       if (e.key === 'F9') { e.preventDefault(); setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); return; }
+      if (e.key === 'F2') {
+        e.preventDefault();
+        const id = live.selectedChannel;
+        if (history.get().channels.some((c) => c.id === id && c.kind !== 'drums')) setSession({ renamingChannel: id, dock: 'rack' });
+        return;
+      }
       if (e.key === 'F1') { e.preventDefault(); setSession({ help: 'shortcuts' }); return; }
       if (e.code === 'Space') { e.preventDefault(); engine?.togglePlay(); }
       else if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }

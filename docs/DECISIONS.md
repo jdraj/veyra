@@ -276,3 +276,19 @@ is saved to it if it changed. A never-saved project only gets the recovery
 copy, since saving it would need a file name. It can be turned off in the
 File menu (for when you want to experiment without touching the file);
 the recovery copy keeps running either way.
+
+## 32. Right-click deletes; pasted clips go to the next bar
+
+Jai's request: right-click menus on the channel rack and the timeline got in
+the way, because copy, duplicate and paste are well known to people who use a
+DAW. Right-click now deletes at once (FL Studio works the same way): a clip,
+an instrument channel or a step. Drum sounds are fixed slots, so right-click on
+one clears it from the current pattern instead. Undo covers all of it. The
+things those menus also held moved to the Edit menu (rename with F2, duplicate,
+make a clip unique, load or reset a drum sound). The instruments panel's pads
+and the browser keep their menus.
+
+A pasted or duplicated clip starts on the first bar line at or after the end of
+the selected clip (or the copied one), on the same track. The paste becomes the
+selection, so pressing Ctrl+V again keeps adding copies to the right. Before,
+a paste went to the playhead, which was often in the middle of a bar.

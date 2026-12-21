@@ -74,6 +74,8 @@ export interface Session {
    */
   selectedChannel: string;
   pianoOpen: boolean;
+  /** The instrument channel whose name is being edited in the channel rack (F2). */
+  renamingChannel: string | null;
   /** The Sound shaper window (envelope, EQ, effects of the selected channel). */
   shaperOpen: boolean;
   shaperTab: 'envelope' | 'eq' | 'effects';
@@ -118,7 +120,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
