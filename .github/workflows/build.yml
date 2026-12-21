@@ -49,14 +49,14 @@ jobs:
           base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
           npm version "$base.${{ github.run_number }}" --no-git-tag-version
       - name: Build installer
-        if: github.ref != 'refs/heads/main' || github.event_name != 'push'
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
         run: npm run dist:win
-      # Pushes to main publish a GitHub Release; installed Veyra apps find it
+      # Pushes to main (or "Run workflow" on main) publish a GitHub Release; installed Veyra apps find it
       # through "Check for updates". The release is created as a draft first so
       # the installer and its update files (latest.yml, blockmap) all upload to
       # one release, then it is published in one step.
       - name: Create draft release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
@@ -64,12 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and upload release files
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: npm run release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
