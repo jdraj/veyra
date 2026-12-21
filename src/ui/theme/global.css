@@ -560,3 +560,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .chip:disabled { opacity: 0.4; cursor: default; }
 .roll .rack-head { flex-wrap: wrap; row-gap: 6px; }
 .roll .rack-head > :not(.hint-right) { flex-shrink: 0; }
+.rack-name .badge + .badge { margin-left: 4px; }
+.rack-name .badge.fx { font-size: 9px; font-weight: 600; line-height: 12px; padding: 0 3px; border: 1px solid var(--accent); border-radius: 3px; cursor: pointer; }
+.fx-scope { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); }
+.fx-params .knob { width: 62px; }
+.fx-params .knob .label { max-width: 62px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }

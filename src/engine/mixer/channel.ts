@@ -1,6 +1,6 @@
 import type { CompSettings, EqSettings } from '../../project/model';
 import type { Effect } from '../../project/effects';
-import { createInsert, type Insert } from './inserts';
+import { InsertChain } from './inserts';
 
 /**
  * One mixer channel:
@@ -32,10 +32,7 @@ export class ChannelStrip {
   private readonly sendDelay: GainNode;
   private readonly analyser: AnalyserNode;
   private readonly samples: Float32Array<ArrayBuffer>;
-  private readonly fxIn: GainNode;
-  private readonly fxOut: GainNode;
-  private inserts: Insert[] = [];
-  private chainKey = '';
+  private readonly chain: InsertChain;
   private peakHold = 0;
   private compOn = false;
 
@@ -68,16 +65,14 @@ export class ChannelStrip {
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 4096; // fine enough to see the low end on the EQ graph
     this.analyser.smoothingTimeConstant = 0.75;
-    this.fxIn = ctx.createGain();
-    this.fxOut = ctx.createGain();
+    this.chain = new InsertChain(ctx);
     this.samples = new Float32Array(this.analyser.fftSize);
 
     // Pan comes before the compressor: Chromium's compressor always outputs
     // stereo, so a mono sound must already be stereo (panned, -3 dB in the
     // centre) or switching the compressor would change its level.
-    this.input.connect(this.low).connect(this.mid).connect(this.high).connect(this.fxIn);
-    this.fxIn.connect(this.fxOut);
-    this.fxOut.connect(this.panner);
+    this.input.connect(this.low).connect(this.mid).connect(this.high).connect(this.chain.input);
+    this.chain.output.connect(this.panner);
     this.panner.connect(this.compDry).connect(this.volume);
     this.panner.connect(this.comp).connect(this.compWet).connect(this.volume);
     this.volume.connect(this.muteGain).connect(this.output);
@@ -128,29 +123,9 @@ export class ChannelStrip {
     }
   }
 
-  /**
-   * Bring the insert effects in line with the channel's list. Effects are
-   * only rebuilt when one is added, removed or moved; knob changes just
-   * update the running effect. `beat` is seconds per beat, for synced delays.
-   */
+  /** Bring the insert effects in line with the channel's list. `beat` is seconds per beat. */
   setEffects(list: Effect[], beat: number): void {
-    const key = list.map((e) => `${e.id}:${e.type}`).join(',');
-    if (key !== this.chainKey) {
-      this.chainKey = key;
-      const old = new Map(this.inserts.map((i) => [i.id, i]));
-      this.fxIn.disconnect();
-      for (const i of this.inserts) i.output.disconnect();
-      this.inserts = list.map((e) => {
-        const keep = old.get(e.id);
-        if (keep && keep.type === e.type) { old.delete(e.id); return keep; }
-        return createInsert(this.ctx, e);
-      });
-      for (const gone of old.values()) gone.dispose();
-      let node: AudioNode = this.fxIn;
-      for (const i of this.inserts) { node.connect(i.input); node = i.output; }
-      node.connect(this.fxOut);
-    }
-    list.forEach((e, n) => this.inserts[n].set(e, beat));
+    this.chain.set(list, beat);
   }
 
   /** The channel's spectrum now, in dB per frequency bin (for the EQ graph). */
@@ -180,7 +155,7 @@ export class ChannelStrip {
     // Disconnect a moment later so a sound that is still ringing fades instead of clicking.
     const off = () => {
       this.output.disconnect(); this.sendReverb.disconnect(); this.sendDelay.disconnect();
-      for (const i of this.inserts) i.dispose();
+      this.chain.dispose();
     };
     if (typeof setTimeout === 'function' && 'close' in this.ctx) setTimeout(off, 60);
     else off();

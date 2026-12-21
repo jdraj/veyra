@@ -149,6 +149,8 @@ export function parseProject(text: string): ParseResult {
         };
       }
       if (rp?.eq && typeof rp.eq === 'object') pad.eq = parseEq(rp.eq, `Pad ${i + 1}`);
+      const fx = parseEffects(rp?.effects);
+      if (fx.length) pad.effects = fx;
       return pad;
     });
     p.channels.push({ ...drumsDef, ...common(rd, drumsDef), kitId: typeof rd.kitId === 'string' ? rd.kitId : drumsDef.kitId, pads });

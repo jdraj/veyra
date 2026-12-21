@@ -333,3 +333,47 @@ export function createInsert(ctx: BaseAudioContext, e: Effect): Insert {
     case 'lofi': return new LofiInsert(ctx, e.id);
   }
 }
+
+/**
+ * An ordered chain of insert effects between `input` and `output`. Effects are
+ * only rebuilt when one is added, removed or moved; turning a knob just
+ * updates the running effect, so it never clicks.
+ */
+export class InsertChain {
+  readonly input: GainNode;
+  readonly output: GainNode;
+  private inserts: Insert[] = [];
+  private key = '';
+
+  constructor(private readonly ctx: BaseAudioContext) {
+    this.input = ctx.createGain();
+    this.output = ctx.createGain();
+    this.input.connect(this.output);
+  }
+
+  /** `beat` is seconds per beat, for tempo-synced delays. */
+  set(list: Effect[], beat: number): void {
+    const key = list.map((e) => `${e.id}:${e.type}`).join(',');
+    if (key !== this.key) {
+      this.key = key;
+      const old = new Map(this.inserts.map((i) => [i.id, i]));
+      this.input.disconnect();
+      for (const i of this.inserts) i.output.disconnect();
+      this.inserts = list.map((e) => {
+        const keep = old.get(e.id);
+        if (keep && keep.type === e.type) { old.delete(e.id); return keep; }
+        return createInsert(this.ctx, e);
+      });
+      for (const gone of old.values()) gone.dispose();
+      let node: AudioNode = this.input;
+      for (const i of this.inserts) { node.connect(i.input); node = i.output; }
+      node.connect(this.output);
+    }
+    list.forEach((e, n) => this.inserts[n].set(e, beat));
+  }
+
+  dispose(): void {
+    this.output.disconnect();
+    for (const i of this.inserts) i.dispose();
+  }
+}

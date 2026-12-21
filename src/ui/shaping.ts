@@ -1,5 +1,5 @@
-import { findChannel, padOfKey, PAD_ENV_DEFAULT, defaultEq, type Channel, type DrumChannel, type EqSettings, type PadEnvelope, type Project } from '../project/model';
-import { createEffect, EFFECT_SPECS, MAX_EFFECTS, sanitizeParams, type EffectType } from '../project/effects';
+import { findChannel, padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumChannel, type EqSettings, type PadEnvelope, type Project } from '../project/model';
+import { createEffect, EFFECT_SPECS, MAX_EFFECTS, sanitizeParams, type Effect, type EffectType } from '../project/effects';
 import type { FxPreset } from '../packs/effects';
 import { history, toast, update } from './state';
 
@@ -21,66 +21,87 @@ function drumsOf(p: Project): DrumChannel | undefined {
 
 // ---------- insert effects ----------
 
-function withChannel(label: string, channelId: string, recipe: (c: Channel) => void, mergeKey?: string): void {
+/**
+ * Effects belong to an "owner": an instrument channel id, `drums` for the
+ * whole drum channel, or `drums:<pad>` for just one drum sound.
+ */
+export function effectsOf(p: Project, owner: string): Effect[] {
+  const pad = padOfKey(owner);
+  if (pad !== null) return drumsOf(p)?.pads[pad]?.effects ?? [];
+  return findChannel(p, owner)?.effects ?? [];
+}
+
+/** A readable name for an effects owner. */
+export function ownerName(p: Project, owner: string, soundName?: (soundId: string) => string | undefined): string {
+  const pad = padOfKey(owner);
+  if (pad !== null) {
+    const pd = drumsOf(p)?.pads[pad];
+    return (pd && soundName?.(pd.soundId)) ?? `Pad ${pad + 1}`;
+  }
+  return findChannel(p, owner)?.name ?? owner;
+}
+
+function withEffects(label: string, owner: string, recipe: (fx: Effect[]) => Effect[] | void, mergeKey?: string): void {
   update(label, (p) => {
-    const c = findChannel(p, channelId);
-    if (c) recipe(c);
+    const pad = padOfKey(owner);
+    if (pad !== null) {
+      const pd = drumsOf(p)?.pads[pad];
+      if (!pd) return;
+      const list = pd.effects ?? [];
+      const out = recipe(list) ?? list;
+      if (out.length) pd.effects = out; else delete pd.effects;
+      return;
+    }
+    const c = findChannel(p, owner);
+    if (c) c.effects = recipe(c.effects) ?? c.effects;
   }, mergeKey ? { mergeKey } : undefined);
 }
 
-function roomFor(channelId: string, count: number): boolean {
-  const c = findChannel(history.get(), channelId);
-  if (!c) return false;
-  if (c.effects.length + count > MAX_EFFECTS) {
-    toast(`A channel can hold up to ${MAX_EFFECTS} effects.`, 'error');
+function roomFor(owner: string, count: number): boolean {
+  if (effectsOf(history.get(), owner).length + count > MAX_EFFECTS) {
+    toast(`Up to ${MAX_EFFECTS} effects can go on one sound or channel.`, 'error');
     return false;
   }
   return true;
 }
 
-export function addEffect(channelId: string, type: EffectType): void {
-  if (!roomFor(channelId, 1)) return;
-  withChannel(`Add ${EFFECT_SPECS[type].name}`, channelId, (c) => { c.effects.push(createEffect(type)); });
+export function addEffect(owner: string, type: EffectType): void {
+  if (!roomFor(owner, 1)) return;
+  withEffects(`Add ${EFFECT_SPECS[type].name}`, owner, (fx) => [...fx, createEffect(type)]);
 }
 
-export function addFxPreset(channelId: string, preset: FxPreset): void {
-  if (!roomFor(channelId, preset.effects.length)) return;
-  const c = findChannel(history.get(), channelId);
-  withChannel(`Add ${preset.name}`, channelId, (ch) => {
-    for (const e of preset.effects) ch.effects.push(createEffect(e.type, e.params));
-  });
-  toast(`Added ${preset.name} to ${c?.name ?? 'the channel'}`);
+export function addFxPreset(owner: string, preset: FxPreset, soundName?: (soundId: string) => string | undefined): void {
+  if (!roomFor(owner, preset.effects.length)) return;
+  withEffects(`Add ${preset.name}`, owner, (fx) => [...fx, ...preset.effects.map((e) => createEffect(e.type, e.params))]);
+  toast(`Added ${preset.name} to ${ownerName(history.get(), owner, soundName)}`);
 }
 
-export function removeEffect(channelId: string, fxId: string): void {
-  withChannel('Remove effect', channelId, (c) => { c.effects = c.effects.filter((e) => e.id !== fxId); });
+export function removeEffect(owner: string, fxId: string): void {
+  withEffects('Remove effect', owner, (fx) => fx.filter((e) => e.id !== fxId));
 }
 
-export function toggleEffect(channelId: string, fxId: string): void {
-  withChannel('Switch effect', channelId, (c) => {
-    const e = c.effects.find((x) => x.id === fxId);
-    if (e) e.on = !e.on;
-  });
+export function toggleEffect(owner: string, fxId: string): void {
+  withEffects('Switch effect', owner, (fx) => { const e = fx.find((x) => x.id === fxId); if (e) e.on = !e.on; });
 }
 
-export function moveEffect(channelId: string, fxId: string, by: -1 | 1): void {
-  withChannel('Move effect', channelId, (c) => {
-    const i = c.effects.findIndex((e) => e.id === fxId);
+export function moveEffect(owner: string, fxId: string, by: -1 | 1): void {
+  withEffects('Move effect', owner, (fx) => {
+    const i = fx.findIndex((e) => e.id === fxId);
     const j = i + by;
-    if (i < 0 || j < 0 || j >= c.effects.length) return;
-    [c.effects[i], c.effects[j]] = [c.effects[j], c.effects[i]];
+    if (i < 0 || j < 0 || j >= fx.length) return;
+    [fx[i], fx[j]] = [fx[j], fx[i]];
   });
 }
 
-export function setEffectParam(channelId: string, fxId: string, key: string, value: number, mergeKey?: string): void {
-  withChannel('Change effect', channelId, (c) => {
-    const e = c.effects.find((x) => x.id === fxId);
+export function setEffectParam(owner: string, fxId: string, key: string, value: number, mergeKey?: string): void {
+  withEffects('Change effect', owner, (fx) => {
+    const e = fx.find((x) => x.id === fxId);
     if (e) e.params = sanitizeParams(e.type, { ...e.params, [key]: value });
   }, mergeKey);
 }
 
-export function clearEffects(channelId: string): void {
-  withChannel('Remove all effects', channelId, (c) => { c.effects = []; });
+export function clearEffects(owner: string): void {
+  withEffects('Remove all effects', owner, () => []);
 }
 
 // ---------- EQ ----------

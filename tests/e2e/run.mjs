@@ -889,6 +889,46 @@ await check('sound shaper: drag the envelope and EQ, add effects from the pack, 
   await page.getByLabel('Close sound shaper').click();
 });
 
+await check('effects on one drum sound only touch that sound', async () => {
+  const r = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const rms = (d, a, b) => { let s = 0; for (let i = Math.round(a * 48000); i < Math.round(b * 48000); i++) s += d[i] * d[i]; return Math.sqrt(s / ((b - a) * 48000)); };
+    const render = async (row) => {
+      const p = v.createDefaultProject();
+      p.loop.enabled = false;
+      p.channels[0].sends.reverb = 0;
+      // An echo on the closed hat (pad 4) only.
+      p.channels[0].pads[3].effects = [v.createEffect('delay', { time: 4, feedback: 0.3, mix: 0.5, tone: 12000 })];
+      p.patterns[0].rows[row][0] = 127;
+      const d = (await v.renderOffline(p, { seconds: 0.8, sampleRate: 48000, kit: v.kit })).getChannelData(0);
+      return { gap: rms(d, 0.36, 0.48), echo: rms(d, 0.5, 0.56) };
+    };
+    return { hat: await render(3), rim: await render(5) };
+  });
+  assert.ok(r.hat.echo > r.hat.gap * 8, `hat echo ${r.hat.echo} vs gap ${r.hat.gap}`);
+  assert.ok(r.rim.echo < 0.002, `rim has no echo: ${r.rim.echo}`);
+});
+
+await check('drag a filter from the effects pack onto one drum sound', async () => {
+  await page.getByLabel('Search the browser').fill('muffled');
+  const item = page.getByTestId('fx/muffled');
+  await item.waitFor();
+  const from = await item.boundingBox();
+  const to = await page.getByTestId('rack-name-2').boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + 12, { steps: 8 });
+  await page.mouse.up();
+  const pads = await page.evaluate(() => window.__veyra.history.get().channels[0].pads.map((p) => (p.effects ?? []).map((e) => e.type)));
+  assert.deepEqual(pads[1], ['filter']);
+  assert.equal(pads.filter((x) => x.length).length, 1);
+  await page.getByTestId('shaper-window').waitFor();
+  assert.ok(await page.getByRole('button', { name: 'This sound', pressed: true }).isVisible());
+  await page.screenshot({ path: 'test-results/pad-effects.png' });
+  await page.getByLabel('Close sound shaper').click();
+  await page.getByLabel('Search the browser').fill('');
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

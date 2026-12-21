@@ -92,17 +92,24 @@ export interface Session {
   clockOut: string | null;
   /** Audio buffer size. 'low' asks Windows for its smallest buffer. Remembered; applies on restart. */
   audioBuffer: 'low' | 'standard';
+  /** Save the project to its file every few minutes (once it has been saved once). Remembered. */
+  autosaveFile: boolean;
+  /** When the project file was last autosaved (ms), for the status bar. */
+  lastAutosave: number | null;
+  /** Asking whether to save before Veyra restarts for an update. */
+  updatePrompt: boolean;
 }
 
 const PREFS_KEY = 'veyra.prefs.v1';
-type Prefs = Pick<Session, 'clockOut' | 'audioBuffer'>;
+type Prefs = Pick<Session, 'clockOut' | 'audioBuffer' | 'autosaveFile'>;
 function loadPrefs(): Prefs {
-  const d: Prefs = { clockOut: null, audioBuffer: 'low' };
+  const d: Prefs = { clockOut: null, audioBuffer: 'low', autosaveFile: true };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     return {
       clockOut: typeof raw.clockOut === 'string' ? raw.clockOut : d.clockOut,
       audioBuffer: raw.audioBuffer === 'standard' ? 'standard' : d.audioBuffer,
+      autosaveFile: typeof raw.autosaveFile === 'boolean' ? raw.autosaveFile : d.autosaveFile,
     };
   } catch {
     return d;
@@ -111,7 +118,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -119,8 +126,8 @@ export function setSession(patch: Partial<Session>): void {
   engine?.setMetronome(session.metronome, session.metronomeVolume);
   engine?.setMidiClock(!!session.clockOut);
   engine?.setLiveChannel(activeKey(history.get()));
-  if ('clockOut' in patch || 'audioBuffer' in patch) {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ clockOut: session.clockOut, audioBuffer: session.audioBuffer })); } catch { /* ignore */ }
+  if ('clockOut' in patch || 'audioBuffer' in patch || 'autosaveFile' in patch) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ clockOut: session.clockOut, audioBuffer: session.audioBuffer, autosaveFile: session.autosaveFile })); } catch { /* ignore */ }
   }
   for (const fn of sessionListeners) fn();
 }
@@ -321,7 +328,7 @@ function fileNameFor(p: Project): string {
   return `${p.name.replace(/[\\/:*?"<>|]+/g, '-') || 'Untitled'}.veyra`;
 }
 
-export async function saveProject(saveAs = false): Promise<void> {
+export async function saveProject(saveAs = false, quiet = false): Promise<void> {
   const p = history.get();
   const json = serializeProject(p);
   if (bridge) {
@@ -329,9 +336,10 @@ export async function saveProject(saveAs = false): Promise<void> {
     if (!res) return;
     const name = res.path.split(/[\\/]/).pop()!.replace(/\.veyra$/i, '');
     if (name !== p.name) update('Rename project', (d) => { d.name = name; }, { skipHistory: true });
-    setSession({ filePath: res.path });
+    setSession({ filePath: res.path, ...(quiet ? { lastAutosave: Date.now() } : {}) });
     history.markSaved();
-    toast(`Saved ${name}`);
+    lastFileSave = Date.now();
+    if (!quiet) toast(`Saved ${name}`);
   } else {
     downloadFile(fileNameFor(p), json);
     history.markSaved();
@@ -361,7 +369,8 @@ export async function openProject(): Promise<void> {
     setSession({ recording: false });
     history.reset(project);
     engine?.setPosition(0);
-    setSession({ filePath: picked.path });
+    setSession({ filePath: picked.path, lastAutosave: null });
+    lastFileSave = Date.now();
     toast(`Opened ${project.name}`);
     for (const w of warnings) toast(w, 'error');
   } catch (err) {
@@ -375,7 +384,7 @@ export function newProject(): void {
   engine?.panic();
   history.reset(createDefaultProject());
   engine?.setPosition(0);
-  setSession({ filePath: null });
+  setSession({ filePath: null, lastAutosave: null });
 }
 
 history.subscribe(() => bridge?.setDirty(history.dirty));
@@ -450,6 +459,44 @@ history.subscribe(() => {
   lastClean = !history.dirty;
 });
 if (typeof window !== 'undefined') setInterval(() => void autosaveNow(), AUTOSAVE_MS);
+
+/**
+ * Autosave to the project file: every few minutes, a project that has been
+ * saved once (so it has a file) is saved again if it changed. A new, never
+ * saved project only gets the recovery copy above, because saving it would
+ * mean asking where. Desktop app only.
+ */
+export const AUTOSAVE_FILE_MINUTES = 5;
+let lastFileSave = Date.now();
+export async function autosaveFileNow(force = false): Promise<boolean> {
+  if (!bridge || !session.autosaveFile || !session.filePath || !history.dirty) return false;
+  if (!force && Date.now() - lastFileSave < AUTOSAVE_FILE_MINUTES * 60_000) return false;
+  await saveProject(false, true);
+  return !history.dirty;
+}
+if (typeof window !== 'undefined') setInterval(() => void autosaveFileNow(), 20_000);
+
+/**
+ * Restart to install a downloaded update, without losing work: a project with
+ * a file is saved first (when autosave is on); otherwise Veyra asks.
+ */
+export async function installUpdate(choice?: 'save' | 'discard'): Promise<void> {
+  if (!bridge) return;
+  if (history.dirty && !choice) {
+    if (!(await autosaveFileNow(true))) { setSession({ updatePrompt: true }); return; }
+  }
+  if (choice === 'save') {
+    await saveProject();
+    if (history.dirty) return; // the save was cancelled: stay
+  }
+  if (choice === 'discard') {
+    // Keep a recovery copy anyway: Veyra offers it back after the update.
+    await autosaveNow();
+    bridge.setDirty(false);
+  }
+  setSession({ updatePrompt: false });
+  await bridge.updates.install();
+}
 
 // Test hooks: lets automated tests drive the app the way a user or a MIDI device would.
 declare global {

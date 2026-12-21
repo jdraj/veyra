@@ -24,6 +24,11 @@ export function StatusBar() {
   return (
     <footer className="statusbar">
       <span>{project.name}{meta.dirty ? ' (unsaved)' : ''}</span>
+      {session.lastAutosave && (
+        <span title={`Autosaved to ${session.filePath ?? 'the project file'}. Turn it off in the File menu.`}>
+          Autosaved {new Date(session.lastAutosave).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        </span>
+      )}
       <Updates />
       <span className="spacer" />
       <span title="MIDI devices">

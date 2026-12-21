@@ -3,7 +3,7 @@ import { copyClip, deleteClip, duplicateClip, pasteClip } from '../actions';
 import { addChannelMenuAt } from '../sequencer/ChannelRack';
 import { Glyph, Icon, Logo } from '../components/icons';
 import { bridge } from '../platform';
-import { engine, history, newProject, openProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
+import { AUTOSAVE_FILE_MINUTES, engine, history, newProject, openProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
 import { openPianoRoll } from '../channels';
 
 /**
@@ -45,6 +45,7 @@ export function MenuBar() {
         'sep',
         { label: 'Save', keys: 'Ctrl+S', run: () => void saveProject(false) },
         { label: 'Save as...', keys: 'Ctrl+Shift+S', run: () => void saveProject(true) },
+        ...(bridge ? [{ label: `Autosave to the project file (every ${AUTOSAVE_FILE_MINUTES} min)`, run: () => setSession({ autosaveFile: !s.autosaveFile }), checked: s.autosaveFile }] : []),
         'sep',
         { label: 'Export audio (WAV or MP3)...', keys: 'Ctrl+E', run: () => setSession({ exportOpen: true }) },
         ...(bridge ? ['sep' as const, { label: 'Exit', keys: 'Alt+F4', run: () => window.close() }] : []),

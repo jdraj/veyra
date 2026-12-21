@@ -12,12 +12,12 @@ import { AUDIO_ACCEPT, useLibrary, type UserSample } from '../library';
 import { activeKey, engine, history, kit, useSession } from '../state';
 import { FX_PRESETS, type FxPreset } from '../../packs/effects';
 import { EFFECT_SPECS } from '../../project/effects';
-import { addFxPreset, ownerChannelId } from '../shaping';
+import { addFxPreset } from '../shaping';
 import { openShaper } from '../shaper/SoundShaper';
 
-/** Put an effects pack chain on the selected channel and show it in the Sound shaper. */
+/** Put an effects pack chain on the selected channel (or just the selected drum sound) and show it in the Sound shaper. */
 function addFxToSelected(p: FxPreset): void {
-  addFxPreset(ownerChannelId(activeKey(history.get())), p);
+  addFxPreset(activeKey(history.get()), p, (id) => kit?.sounds.get(id)?.name);
   openShaper('effects');
 }
 
@@ -143,7 +143,7 @@ function buildTree(library: UserSample[]): Group[] {
         key: `effects/${cat}`, label: cat, icon: 'fx' as IconName,
         items: FX_PRESETS.filter((p) => p.category === cat).map((p) => ({
           key: `fx/${p.id}`, label: p.name, search: `${p.name} ${cat} effect fx ${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' ')}`,
-          title: `${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' + ')}. Click to put it on the selected channel, or drag it onto a channel in the channel rack or mixer.`,
+          title: `${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' + ')}. Click to put it on the selected channel or drum sound, or drag it onto a channel in the channel rack or mixer.`,
           onClick: () => addFxToSelected(p),
           action: { label: 'Add', run: () => addFxToSelected(p) },
           drag: { kind: 'fx-preset', preset: p } as DragPayload,

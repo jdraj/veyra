@@ -16,6 +16,7 @@ import { checkAutosave, engine, history, midi, newProject, openProject, restoreA
 import { Toolbar } from '../transport/Toolbar';
 import { StatusBar } from './StatusBar';
 import { HelpDialog, MenuBar } from './MenuBar';
+import { UpdateSaveDialog } from './Updates';
 import { DragGhost } from '../components/drag';
 import { openPianoRoll } from '../channels';
 
@@ -95,6 +96,7 @@ export function App() {
       <DragGhost />
       <ContextMenuHost />
       {session.exportOpen && <ExportDialog />}
+      {session.updatePrompt && <UpdateSaveDialog />}
       {session.restore && session.audioReady && (
         <div className="modal-back">
           <div className="modal" role="dialog" aria-label="Restore unsaved work" data-testid="restore-dialog">

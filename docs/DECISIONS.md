@@ -253,3 +253,26 @@ pastes continue after the last one, and wrap to the start of the pattern),
 and the pasted notes become the selection, so the group can be dragged where
 it is wanted. Box select is Ctrl-drag (or the Select tool), because a plain
 click on empty space adds a note.
+
+## 29. Effects on a single drum sound (phase 4.7)
+
+Jai wants an effect to change only the sound it is dropped on. Instrument
+channels already worked that way. For drums, each pad can now hold its own
+effects chain; when a pad has one, its hits go through it and then into the
+drum channel's strip (and its effects, EQ and fader), like routing one drum
+sound to its own mixer insert. Pads without effects cost nothing extra.
+
+## 30. Updates: check often, never install by surprise
+
+The app checks for a new version at start and every 3 hours, and only tells
+you. Downloading and restarting stay your choice, because a restart in the
+middle of a session would cut off your work. Before restarting it saves the
+project if autosave is on and the project has a file; otherwise it asks.
+
+## 31. Autosave to the project file
+
+On by default in the desktop app: every 5 minutes, a project that has a file
+is saved to it if it changed. A never-saved project only gets the recovery
+copy, since saving it would need a file name. It can be turned off in the
+File menu (for when you want to experiment without touching the file);
+the recovery copy keeps running either way.

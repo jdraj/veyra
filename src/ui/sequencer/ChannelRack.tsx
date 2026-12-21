@@ -125,7 +125,7 @@ export function ChannelRack() {
         <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 34 }}>{pattern.swing}%</span>
         <button className="btn small" onClick={clearPattern} title="Remove every drum step in this pattern (piano roll notes stay)">Clear</button>
         <span className="hint-right">
-          {session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click to add steps, drag to paint, scroll a step for velocity. Drop a sample on a name to load it'}
+          {session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click to add steps, drag to paint, scroll a step for velocity. Drop a sample or an effect on a name'}
         </span>
         <button className="btn small ghost" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Show fewer rows' : 'Show all 16'}</button>
       </div>
@@ -135,7 +135,7 @@ export function ChannelRack() {
           const sound = kit?.sounds.get(drums.pads[pad].soundId);
           return (
             <div className="rack-row" key={pad}>
-              <RackName pad={pad} name={sound?.name} selected={selKey === padNoteKey(pad)} notes={notesOf(pattern, padNoteKey(pad)).length} />
+              <RackName pad={pad} name={sound?.name} selected={selKey === padNoteKey(pad)} notes={notesOf(pattern, padNoteKey(pad)).length} fx={drums.pads[pad].effects?.length ?? 0} />
               <Knob target={`pad:drums.${pad}.gain`} label="Level" size={20} compact />
               <div className="steps">
                 {pattern.rows[pad].map((v, step) => (
@@ -167,7 +167,7 @@ export function ChannelRack() {
   );
 }
 
-function RackName({ pad, name, selected, notes }: { pad: number; name?: string; selected: boolean; notes: number }) {
+function RackName({ pad, name, selected, notes, fx }: { pad: number; name?: string; selected: boolean; notes: number; fx: number }) {
   const { over, props: dropProps } = usePadDrop(pad);
   return (
     <button
@@ -181,6 +181,13 @@ function RackName({ pad, name, selected, notes }: { pad: number; name?: string; 
     >
       <span className="num">{pad + 1}</span>{name ?? 'Missing'}
       {notes > 0 && <span className="badge" title={`${notes} piano roll notes`}><Glyph name="note" size={10} /></span>}
+      {fx > 0 && (
+        <span
+          className="badge fx"
+          title={`${fx} effect${fx > 1 ? 's' : ''} on this sound. Click to edit them.`}
+          onPointerDown={(e) => { e.stopPropagation(); selectPad(pad); openShaper('effects'); }}
+        >FX</span>
+      )}
     </button>
   );
 }

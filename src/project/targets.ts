@@ -1,6 +1,6 @@
 import { clampTempo } from '../engine/transport/timing';
 import { EFFECT_SPECS, formatParam, isEffectType, paramFromNorm, paramToNorm, type EffectType } from './effects';
-import { defaultSampled, findChannel, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
+import { defaultSampled, findChannel, padOfKey, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
 
 /**
  * Every continuous control in Veyra (on-screen knob or hardware knob) points
@@ -188,13 +188,18 @@ export function getTarget(id: string): ControlTarget | undefined {
       },
     };
   }
-  // Insert effect knobs: fx:<channel>.<effect id>.<effect type>.<setting>
-  m = /^fx:([\w-]+)\.([\w-]+)\.(\w+)\.(\w+)$/.exec(id);
+  // Insert effect knobs: fx:<channel or drums:<pad>>.<effect id>.<effect type>.<setting>
+  m = /^fx:([\w:-]+)\.([\w-]+)\.(\w+)\.(\w+)$/.exec(id);
   if (m && isEffectType(m[3])) {
     const [, chId, fxId, type, key] = m;
     const sp = EFFECT_SPECS[type as EffectType].params.find((x) => x.key === key);
     if (!sp) return undefined;
-    const of = (p: Project) => findChannel(p, chId)?.effects.find((e) => e.id === fxId);
+    const pad = padOfKey(chId);
+    const of = (p: Project) => {
+      if (pad === null) return findChannel(p, chId)?.effects.find((e) => e.id === fxId);
+      const d = p.channels.find((c) => c.kind === 'drums');
+      return d?.kind === 'drums' ? d.pads[pad]?.effects?.find((e) => e.id === fxId) : undefined;
+    };
     return {
       id, label: `${EFFECT_SPECS[type as EffectType].name} ${sp.label.toLowerCase()}`, defaultNorm: paramToNorm(sp, sp.def),
       get: (p) => { const e = of(p); return e ? paramToNorm(sp, e.params[key]) : 0; },

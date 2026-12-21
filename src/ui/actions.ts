@@ -3,6 +3,7 @@ import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
 import { secondsPerTick } from '../engine/transport/timing';
+import { addFxPreset } from './shaping';
 import { activeKey, addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
 import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
 import { openMenu } from './components/ContextMenu';
@@ -428,7 +429,15 @@ export function padDropHandlers(pad: number, setOver: (v: boolean) => void) {
  */
 export function usePadDrop(pad: number): { over: boolean; props: Record<string, unknown> } {
   const [fileOver, setFileOver] = useState(false);
-  const target = useDropTarget((p) => p.kind === 'sound', (p) => { if (p.kind === 'sound') assignPadSound(pad, p.soundId); });
+  const target = useDropTarget((p) => p.kind === 'sound' || p.kind === 'fx-preset', (p) => {
+    if (p.kind === 'sound') assignPadSound(pad, p.soundId);
+    // Effects dropped on a drum sound go on just that sound.
+    if (p.kind === 'fx-preset') {
+      setSession({ selectedChannel: padNoteKey(pad) });
+      addFxPreset(padNoteKey(pad), p.preset, (id) => kit?.sounds.get(id)?.name);
+      setSession({ shaperOpen: true, shaperTab: 'effects' });
+    }
+  });
   return { over: fileOver || target.over, props: { ...target.props, ...padDropHandlers(pad, setFileOver) } };
 }
 

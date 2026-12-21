@@ -65,6 +65,7 @@ describe('insert effects', () => {
       }
     }
     expect(new Set(FX_PRESETS.map((p) => p.id)).size).toBe(FX_PRESETS.length);
+    expect(FX_PRESETS.filter((p) => p.category === 'Filter').length).toBeGreaterThanOrEqual(8);
   });
 });
 
@@ -83,6 +84,17 @@ describe('saving shaped sounds', () => {
     expect((project.channels[0] as DrumChannel).pads[0]).toEqual(drums.pads[0]);
     expect((project.channels[0] as DrumChannel).pads[1].env).toBeUndefined();
     expect(project.channels[2]).toMatchObject({ kind: 'sampled', params: { decay: 0.8, sustain: 0.4 } });
+  });
+
+  it('keeps effects on a single drum sound, and leaves the other sounds without', () => {
+    const p = createDefaultProject();
+    const drums = p.channels[0] as DrumChannel;
+    drums.pads[3].effects = [createEffect('filter', { mode: 1, cutoff: 900 })];
+    const { project, warnings } = parseProject(serializeProject(p));
+    expect(warnings).toEqual([]);
+    const pads = (project.channels[0] as DrumChannel).pads;
+    expect(pads[3].effects).toEqual(drums.pads[3].effects);
+    expect(pads.filter((x) => x.effects).length).toBe(1);
   });
 
   it('opens a version 5 file: no effects, flat EQ at the old frequencies', () => {
