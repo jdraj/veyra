@@ -1,5 +1,5 @@
 import { secondsPerTick } from '../engine/transport/timing';
-import { clipLength, currentPattern, patternTicks, type Project } from './model';
+import { audioClipTicks, clipLength, currentPattern, patternTicks, type Project } from './model';
 
 export type ExportWhat = 'song' | 'pattern';
 
@@ -17,6 +17,7 @@ export function exportRange(p: Project, what: ExportWhat, loops = 4): { start: n
     const pat = p.patterns.find((x) => x.id === c.patternId);
     if (pat) end = Math.max(end, c.start + clipLength(c, pat));
   }
+  for (const a of p.audioClips) end = Math.max(end, a.start + audioClipTicks(a, p.tempo));
   return end > 0 ? { start: 0, end } : null;
 }
 

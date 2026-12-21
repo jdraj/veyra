@@ -748,6 +748,69 @@ await check('drag a beat onto the timeline: it lands where you drop it', async (
   await page.getByTestId('group-beats').click();
 });
 
+await check('drag one of my samples onto the song: it plays there, trims, copies and deletes', async () => {
+  await page.evaluate(() => window.__veyra.history.apply('setup', (p) => {
+    p.clips = []; p.audioClips = []; p.tempo = 120; p.snap = 'beat';
+    p.timeSignature = { numerator: 4, denominator: 4 };
+  }));
+  const group = page.getByTestId('group-mine');
+  const item = page.locator('[data-testid^="sample/user:"]').first();
+  if (!(await item.isVisible())) await group.click();
+  await item.scrollIntoViewIfNeeded();
+  const from = await item.boundingBox();
+  const tl = await page.getByTestId('timeline').boundingBox();
+  await page.mouse.move(from.x + 30, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(tl.x + 250, tl.y + 36 + 4 * 40 + 20, { steps: 8 });
+  await page.mouse.up();
+  let a = await page.evaluate(() => window.__veyra.history.get().audioClips);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].lane, 4);
+  assert.ok(a[0].start > 0 && a[0].start % 960 === 0, `start ${a[0].start}`);
+  assert.ok(Math.abs(a[0].seconds - 0.2) < 0.01, `seconds ${a[0].seconds}`);
+  assert.equal(await page.evaluate(() => window.__veyra.session.playMode), 'song');
+  await page.screenshot({ path: 'test-results/audio-clip.png' });
+  // It plays exactly where it sits on the timeline (offline render, song mode).
+  const onset = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const p = structuredClone(v.history.get());
+    p.audioClips[0].start = 960; // beat 2 = 0.5 s at 120 BPM
+    p.channels.forEach((c) => { c.mute = true; });
+    const buf = await v.renderOffline(p, { seconds: 1.2, sampleRate: 48000, kit: v.kit, mode: 'song' });
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.01) return i / 48000;
+    return -1;
+  });
+  assert.ok(Math.abs(onset - 0.5) < 0.002, `sample starts at ${onset}s`);
+  // Starting playback in the middle of it plays the rest.
+  const mid = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const p = structuredClone(v.history.get());
+    p.audioClips[0].start = 0;
+    const buf = await v.renderOffline(p, { seconds: 0.3, sampleRate: 48000, kit: v.kit, mode: 'song', startTick: 240 });
+    return Math.max(...buf.getChannelData(0).slice(0, 4800).map(Math.abs));
+  });
+  assert.ok(mid > 0.05, `mid-clip start is heard (${mid})`);
+  // Trim it from the right edge.
+  await page.evaluate(() => window.__veyra.setSession({ selectedClip: window.__veyra.history.get().audioClips[0].id }));
+  const id = a[0].id;
+  await page.evaluate((id) => window.__veyra.history.apply('trim', (p) => { p.audioClips.find((x) => x.id === id).length = 240; }), id);
+  // Copy and paste: the copy goes to the next bar.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  a = await page.evaluate(() => window.__veyra.history.get().audioClips);
+  assert.equal(a.length, 2);
+  assert.equal(a[1].start % 3840, 0);
+  assert.ok(a[1].start > a[0].start);
+  assert.equal(a[1].length, 240);
+  // Right-click deletes.
+  const x = tl.x + (a[0].start + 100) * (120 / 3840) + 0;
+  await page.mouse.click(x, tl.y + 36 + 4 * 40 + 20, { button: 'right' });
+  a = await page.evaluate(() => window.__veyra.history.get().audioClips);
+  assert.equal(a.length, 1);
+});
+
 await check('timeline tracks: mute a track and its clips stop playing', async () => {
   await page.getByTestId('track-3-mute').click();
   assert.equal(await page.evaluate(() => window.__veyra.history.get().tracks[2].mute), true);

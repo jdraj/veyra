@@ -9,10 +9,11 @@ import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
 import { PatternSource, type DrumHit, type PlayMode, type SynthNote } from './sequencer/patterns';
 import { MidiClockSource } from './transport/midiClock';
+import { AudioClipSource, type AudioClipStart } from './sequencer/audioClips';
 import { PPQ, secondsPerTick } from './transport/timing';
 import type { SampledParams, SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
-import { defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, type Channel, type Project } from '../project/model';
+import { audioClipTicks, defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, type Channel, type Project } from '../project/model';
 
 type Instrument = PolySynth | MultiSampler;
 
@@ -56,6 +57,10 @@ export class Engine {
   private readonly livePads = new Map<number, (t: number) => void>();
   private readonly clickOut: GainNode;
   private readonly previewOut: GainNode;
+  /** Samples on the timeline play through here into the master. */
+  private readonly audioOut: GainNode;
+  private readonly audioClips: AudioClipSource;
+  private readonly audioPlaying = new Set<AudioBufferSourceNode>();
   private readonly clicks: { accent: AudioBuffer; normal: AudioBuffer };
   private readonly listeners = new Set<Listener>();
   private readonly pending = new Set<ReturnType<typeof setTimeout>>();
@@ -86,7 +91,10 @@ export class Engine {
 
     this.metronome = new MetronomeSource(() => this.project.timeSignature);
     this.patterns = new PatternSource(() => this.project);
-    const sources: EventSource[] = [this.metronome, this.patterns, this.midiClock];
+    this.audioOut = ctx.createGain();
+    this.audioOut.connect(this.master.input);
+    this.audioClips = new AudioClipSource(() => this.project, () => this.patterns.mode);
+    const sources: EventSource[] = [this.metronome, this.patterns, this.audioClips, this.midiClock];
     this.scheduler = new Scheduler({
       now: () => ctx.currentTime,
       tempo: () => this.project.tempo,
@@ -219,6 +227,7 @@ export class Engine {
     const startAt = this.ctx.currentTime + 0.05;
     if (this.midiClock.enabled) this.midiOut?.([0xfa], startAt); // Start
     this.scheduler.start(this.stoppedTick, startAt);
+    this.startAudioClipsAt(this.stoppedTick, startAt);
     this.clock ??= new WorkerClock(() => this.scheduler.pump());
     this.clock.start();
     this.emit({ type: 'transport', playing: true });
@@ -236,6 +245,7 @@ export class Engine {
     for (const id of this.pending) clearTimeout(id);
     this.pending.clear();
     this.drums.stopAll();
+    this.stopAudioClips();
     for (const inst of this.instruments.values()) inst.stopScheduled();
     if (this.midiClock.enabled) this.midiOut?.([0xfc], this.ctx.currentTime); // Stop
     this.stoppedTick = this.playStartTick;
@@ -254,7 +264,9 @@ export class Engine {
       this.playStartTick = t;
       for (const inst of this.instruments.values()) inst.stopScheduled();
       this.drums.stopAll();
+      this.stopAudioClips();
       this.scheduler.start(t, this.ctx.currentTime + 0.03);
+      this.startAudioClipsAt(t, this.ctx.currentTime + 0.03);
     } else {
       this.stoppedTick = t;
     }
@@ -445,6 +457,41 @@ export class Engine {
     if (this.live) void (this.ctx as AudioContext).close();
   }
 
+  /** Start the timeline samples that are part-way through at `tick` (playback starting mid-clip). */
+  startAudioClipsAt(tick: number, time: number): void {
+    for (const a of this.audioClips.running(tick)) this.playAudioClip(a, time);
+  }
+
+  private stopAudioClips(): void {
+    const t = this.ctx.currentTime;
+    for (const src of this.audioPlaying) { try { src.stop(t); } catch { /* already stopped */ } }
+    this.audioPlaying.clear();
+  }
+
+  private playAudioClip({ id, offset }: AudioClipStart, time: number): void {
+    const p = this.project;
+    const c = p.audioClips.find((x) => x.id === id);
+    const buffer = c && this.kit.sounds.get(c.soundId)?.buffer;
+    if (!c || !buffer) return;
+    const spt = secondsPerTick(p.tempo);
+    const from = offset * spt;
+    const dur = audioClipTicks(c, p.tempo) * spt - from;
+    if (dur <= 0 || from >= buffer.duration) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = this.ctx.createGain();
+    g.gain.value = c.gain;
+    src.connect(g).connect(this.audioOut);
+    // A 3 ms fade at the end so a trimmed sample doesn't click.
+    const end = time + Math.min(dur, buffer.duration - from);
+    g.gain.setValueAtTime(c.gain, Math.max(time, end - 0.003));
+    g.gain.linearRampToValueAtTime(0, end);
+    src.start(time, from);
+    src.stop(end);
+    this.audioPlaying.add(src);
+    src.onended = () => { this.audioPlaying.delete(src); g.disconnect(); };
+  }
+
   // ---------- internals ----------
 
   private dispatch(ev: SchedEvent, time: number): void {
@@ -460,6 +507,8 @@ export class Engine {
       const pad = padOfKey(n.key);
       if (pad !== null) this.drums.trigger(pad, n.velocity, time, { pitch: n.pitch, end });
       else this.instruments.get(n.key)?.playNote(n.pitch, n.velocity, time, end);
+    } else if (ev.source === 'audio') {
+      this.playAudioClip(ev.data as AudioClipStart, time);
     } else if (ev.source === 'midiclock') {
       this.midiOut?.([0xf8], time);
     } else if (ev.source === 'drums') {

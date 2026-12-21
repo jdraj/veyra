@@ -1,4 +1,4 @@
-import { PPQ, type Snap, type TimeSignature } from '../engine/transport/timing';
+import { PPQ, secondsPerTick, type Snap, type TimeSignature } from '../engine/transport/timing';
 import type { ScaleId } from './scales';
 import type { Effect } from './effects';
 
@@ -9,7 +9,7 @@ import type { Effect } from './effects';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -229,6 +229,29 @@ export function clipLength(c: Clip, pat: Pattern): number {
   return c.length ?? patternTicks(pat);
 }
 
+/**
+ * A sample placed straight on the timeline (version 7): it plays once, from
+ * its start, at its own speed (tempo changes don't stretch it).
+ */
+export interface AudioClip {
+  id: string;
+  soundId: string;
+  lane: number;
+  start: number; // ticks
+  /** The whole sample's length in seconds, kept so the clip can be drawn and timed without the audio. */
+  seconds: number;
+  /** Trimmed length in ticks. Missing = the whole sample. */
+  length?: number;
+  /** Clip level, 0..1. */
+  gain: number;
+}
+
+/** How long an audio clip lasts on the timeline, in ticks, at the project's tempo. */
+export function audioClipTicks(c: AudioClip, tempo: number): number {
+  const full = Math.max(1, Math.round(c.seconds / secondsPerTick(tempo)));
+  return c.length !== undefined ? Math.min(c.length, full) : full;
+}
+
 /** A timeline track (lane). Muted tracks' clips don't play; if any track is soloed, only soloed ones do. */
 export interface TrackSettings {
   name: string;
@@ -269,6 +292,8 @@ export interface Project {
   patterns: Pattern[];
   currentPatternId: string;
   clips: Clip[];
+  /** Samples placed straight on the timeline (version 7). */
+  audioClips: AudioClip[];
   tracks: TrackSettings[];
   key: KeySettings;
 }
@@ -337,6 +362,7 @@ export function createDefaultProject(): Project {
     patterns: [createPattern('Pattern 1', 16, 'pat-1')],
     currentPatternId: 'pat-1',
     clips: [],
+    audioClips: [],
     tracks: Array.from({ length: TRACK_COUNT }, (_, i) => ({ name: `Track ${i + 1}`, mute: false, solo: false })),
     key: { root: 0, scale: 'minor', snapToScale: false },
   };

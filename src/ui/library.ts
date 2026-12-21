@@ -85,7 +85,7 @@ export async function importFiles(ctx: BaseAudioContext, kit: LoadedKit, files: 
   const errors: string[] = [];
   for (const file of files) {
     if (file.size > MAX_BYTES) {
-      errors.push(`${file.name} is over 50 MB. Trim it first; pads are for short sounds.`);
+      errors.push(`${file.name} is over 50 MB. Trim it or save it as MP3 first.`);
       continue;
     }
     try {

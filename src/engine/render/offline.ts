@@ -29,6 +29,7 @@ export async function renderOffline(project: Project, opts: OfflineOptions): Pro
   if (opts.mode) engine.patterns.mode = opts.mode;
   // The first parameter values need to be in place at time 0, not smoothed in.
   engine.scheduler.start(opts.startTick ?? 0, 0);
+  engine.startAudioClipsAt(opts.startTick ?? 0, 0);
   engine.scheduler.pump(opts.musicSeconds ?? opts.seconds);
   engine.scheduler.stop();
   if (opts.onProgress) {

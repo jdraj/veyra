@@ -14,7 +14,7 @@ import { history, kit, setSession, toast, useProject } from '../state';
  */
 export function ExportDialog() {
   const project = useProject();
-  const [what, setWhat] = useState<ExportWhat>(project.clips.length ? 'song' : 'pattern');
+  const [what, setWhat] = useState<ExportWhat>(project.clips.length || project.audioClips.length ? 'song' : 'pattern');
   const [loops, setLoops] = useState(4);
   const [rate, setRate] = useState(44100);
   const [bits, setBits] = useState<BitDepth>(24);
