@@ -1,6 +1,6 @@
 # Veyra status
 
-Last updated: 2026-12-22 (AI stage 8: coach mode)
+Last updated: 2026-12-22 (Gemini free-tier limits)
 
 ## Working now
 
@@ -62,3 +62,4 @@ Last updated: 2026-12-22 (AI stage 8: coach mode)
 | AI stage 6: vocals | `analyze_vocal` measures the recordings on a track's audio channel on this PC: loudness, peaks and clipping, background noise, rumble, boom, mud, presence, sibilance (s sounds), and how even the level is, with plain findings and suggested settings. `vocal_chain` builds the whole chain in one undo step: high-pass, EQ, compressor and the effects of a style (clean, warm, bright pop, rap, R&B airy, lo-fi, telephone). A Vocal chain button in the AI window does both, choosing a style that fits the song. Only numbers are sent, never audio. De-essing is a gentle fixed top cut, not a dynamic de-esser |
 | AI stage 7: taste | Veyra notes which AI replies you keep (Keep, or carrying on) and which you undo (Undo or Ctrl+Z), and anything you ask it to remember ("I like dark, short reverbs"; the AI saves these with `remember_preference`, or add them yourself). A short summary goes with each request so the AI leans your way. Taste button in the AI window: read everything, forget single lines, clear all, or switch learning off. Kept on this PC only (last 40 replies, 30 notes) |
 | AI stage 8: coach mode | Coach button in the AI window (remembered). With it on, each AI reply ends with short lessons on the idea behind each change (subtractive EQ, relative minor, sidechain...), shown under the changes in a Why box, and every quick fix shows a fixed lesson too, offline. Off by default |
+| Gemini limits | A Gemini "limit" error now says which limit ran out. Per minute: Veyra waits the time Google asks for (up to 30 s) once, then tries Flash Lite, which has its own allowance. Per day: it switches to Flash Lite and stops asking the used-up model until the reset at midnight California time (the message gives your local time). Gemini Auto now uses Flash only for writing music and Flash Lite for everything else, because Flash's free daily allowance is small |
