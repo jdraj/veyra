@@ -55,13 +55,13 @@ function loadOpen(): Set<string> {
 }
 
 const CATEGORY_ICONS: Record<string, IconName> = {
-  Kicks: 'kick', Snares: 'snare', Claps: 'clap', Hats: 'hat', '808s': 'bass', Percussion: 'perc', FX: 'fx',
+  Kicks: 'kick', Snares: 'snare', Claps: 'clap', Hats: 'hat', '808s': 'bass', Percussion: 'perc', World: 'perc', FX: 'fx',
   Bass: 'bass', Lead: 'wave', Pad: 'cloud', Pluck: 'note', Keys: 'keys', Atmosphere: 'cloud',
   Piano: 'piano', Guitar: 'guitar', '808': 'bass',
 };
-const DRUM_CATEGORIES = ['Kicks', 'Snares', 'Claps', 'Hats', '808s', 'Percussion', 'FX'];
+const DRUM_CATEGORIES = ['Kicks', 'Snares', 'Claps', 'Hats', '808s', 'Percussion', 'World', 'FX'];
 const CATEGORY_ORDER: PresetCategory[] = ['Bass', 'Lead', 'Pad', 'Pluck', 'Keys'];
-const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar', 'Bass', '808'];
+const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar', 'Bass', '808', 'World'];
 
 function soundItem(id: string, name: string, meta?: string, extra = ''): Item {
   return {

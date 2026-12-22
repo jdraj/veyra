@@ -22,7 +22,7 @@ export interface SynthPreset {
 export interface InstrumentPreset {
   id: string;
   name: string;
-  category: 'Piano' | 'Guitar' | 'Bass' | '808';
+  category: 'Piano' | 'Guitar' | 'Bass' | '808' | 'World';
   instrumentId: string;
   params: SampledParams;
   reverb?: number;

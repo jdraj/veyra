@@ -743,3 +743,5 @@ select option:disabled { color: var(--text-3); }
 .save-preset { display: inline-flex; gap: 4px; align-items: center; }
 .save-preset input { width: 130px; height: 24px; background: var(--bg-1); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 6px; font: inherit; font-size: 12px; }
 .save-preset input:focus { outline: none; border-color: var(--accent); }
+/* Instrument rows carry a mute light and a volume knob where drum rows have one level knob: a narrower name keeps the columns lined up. */
+.rack-row.synth-row .rack-name, .rack-row.synth-row .rack-rename { width: 90px; }

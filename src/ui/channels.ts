@@ -1,5 +1,5 @@
 import { createPattern, defaultComp, defaultEq, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel } from '../project/model';
-import { channelBaseName, channelId, createInstrumentChannel, uniqueName, type NewChannel } from '../project/newChannel';
+import { channelBaseName, channelId, createInstrumentChannel, swapChannelSound, uniqueName, type NewChannel } from '../project/newChannel';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
 import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset } from '../packs/types';
 import { createEffect } from '../project/effects';
@@ -121,6 +121,23 @@ export function addInstrument(pr: InstrumentPreset): void {
   const effects = (pr.effects ?? []).map((e) => createEffect(e.type, e.params));
   addChannel({ kind: 'sampled', instrumentId: pr.instrumentId, name: pr.name, params: pr.params, presetName: pr.name, reverb: pr.reverb, effects });
   toast(`Added ${pr.name}`);
+}
+
+/** Drop a preset or instrument on a channel rack row: that channel gets the new sound, notes and mixer kept. */
+export function swapSound(channelId: string, src: { synth: SynthPreset } | { instrument: InstrumentPreset }): void {
+  const ch = history.get().channels.find((c) => c.id === channelId);
+  if (!ch || !isInstrument(ch)) return;
+  const spec: NewChannel = 'synth' in src
+    ? { kind: 'synth', name: src.synth.name, params: src.synth.params, presetName: src.synth.name, reverb: src.synth.reverb }
+    : { kind: 'sampled', instrumentId: src.instrument.instrumentId, name: src.instrument.name, params: src.instrument.params, presetName: src.instrument.name, reverb: src.instrument.reverb, effects: (src.instrument.effects ?? []).map((e) => createEffect(e.type, e.params)) };
+  const label = 'synth' in src ? src.synth.name : src.instrument.name;
+  update(`Swap ${ch.name} for ${label}`, (p) => {
+    const i = p.channels.findIndex((c) => c.id === channelId);
+    const c = p.channels[i];
+    if (i >= 0 && isInstrument(c)) p.channels[i] = swapChannelSound(p, c, spec);
+  });
+  selectChannel(channelId);
+  toast(`${ch.name} now plays ${label}. Its notes and mixer settings are kept; Ctrl+Z undoes it.`);
 }
 
 /** Every built-in synth preset, by id. */

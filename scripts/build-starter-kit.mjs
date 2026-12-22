@@ -481,6 +481,63 @@ const essentials = [
     highpassAll(o, 150);
     return finish(o, { drive: 1.5 });
   }, 'FX'],
+  // World: tabla strokes. The dayan (small right drum) has the black syahi patch that makes its
+  // overtones nearly harmonic; the bayan (big left drum) booms and the palm bends its pitch up.
+  ['tabla-na', 'Tabla Na', () => {
+    const o = buf(0.7);
+    tablaModes(o, 330, [1, 2, 3, 4, 5], [0.6, 1, 0.7, 0.45, 0.3], [0.22, 0.18, 0.12, 0.08, 0.05]);
+    filteredNoise(o, { filters: [['bp', 3200, 1.2]], decay: 0.004, gain: 0.5 });
+    return finish(o);
+  }, 'World'],
+  ['tabla-tin', 'Tabla Tin', () => {
+    const o = buf(0.9);
+    tablaModes(o, 330, [1, 2, 3], [1, 0.35, 0.12], [0.45, 0.2, 0.1]);
+    filteredNoise(o, { filters: [['bp', 2200, 1.5]], decay: 0.003, gain: 0.3 });
+    return finish(o);
+  }, 'World'],
+  ['tabla-tun', 'Tabla Tun', () => {
+    const o = buf(1.4);
+    tablaModes(o, 330, [1, 2], [1, 0.15], [0.9, 0.3]);
+    filteredNoise(o, { filters: [['bp', 1200, 1]], decay: 0.006, gain: 0.25 });
+    return finish(o);
+  }, 'World'],
+  ['tabla-ge', 'Tabla Ge', () => {
+    const o = buf(1.2);
+    bayan(o, 1);
+    return finish(o);
+  }, 'World'],
+  ['tabla-dha', 'Tabla Dha', () => {
+    const o = buf(1.2);
+    bayan(o, 0.8);
+    tablaModes(o, 330, [1, 2, 3, 4, 5], [0.5, 0.8, 0.55, 0.35, 0.25], [0.22, 0.18, 0.12, 0.08, 0.05]);
+    filteredNoise(o, { filters: [['bp', 3200, 1.2]], decay: 0.004, gain: 0.4 });
+    return finish(o);
+  }, 'World'],
+  ['ghungroo', 'Ghungroo Bells', () => {
+    const o = buf(0.6);
+    // Many small bells shaken at once: a cluster of bright, slightly detuned rings.
+    for (const [f, start] of [[5200, 0], [6100, 0.004], [5650, 0.009], [7000, 0.013], [4800, 0.02]]) {
+      body(o, { from: f, to: f, sweep: 1, decay: 0.09, gain: 0.25, start: Math.round(start * SR) });
+    }
+    filteredNoise(o, { filters: [['hp', 6000, 0.7]], decay: 0.05, gain: 0.5 });
+    return finish(o);
+  }, 'World'],
 ];
+
+/** Ringing modes of a tuned drum head: frequencies f0 * ratio, each with its own level and decay. */
+function tablaModes(o, f0, ratios, amps, decays) {
+  ratios.forEach((r, k) => body(o, { from: f0 * r * 1.03, to: f0 * r, sweep: 0.01, decay: decays[k], gain: amps[k] * 0.5 }));
+}
+/** The bayan's boom, with the palm bending the pitch up from about 75 to 110 Hz. */
+function bayan(o, gain) {
+  let phase = 0;
+  for (let i = 0; i < o.length; i++) {
+    const t = i / SR;
+    const f = 75 + 35 * (1 - Math.exp(-t / 0.18));
+    phase += (2 * Math.PI * f) / SR;
+    o[i] += (Math.sin(phase) + 0.25 * Math.sin(2 * phase)) * expEnv(t, 0.45) * gain;
+  }
+  filteredNoise(o, { filters: [['bp', 400, 1]], decay: 0.008, gain: 0.3 * gain });
+}
 
 writeKit(join('public', 'kits', 'veyra-essentials'), { id: 'veyra-essentials', name: 'Veyra Essentials', version: 1, license: 'Synthesised by Veyra, free to use', sounds: [] }, essentials);

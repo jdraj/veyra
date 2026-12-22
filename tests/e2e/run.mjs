@@ -646,12 +646,26 @@ await check('channel rack right-click: removes a step, removes a drum sound (and
   await page.mouse.up({ button: 'right' });
   assert.deepEqual((await rows())[2].slice(8, 12), [0, 0, 0, 0], 'right-drag erased the run');
   assert.equal(await page.getByRole('menu').count(), 0);
-  // Right-click a drum sound's name: it leaves the rack, steps and all (the kick too).
+  // Right-click a drum sound's name: a small menu fills its row (first beat of every bar, every beat...).
+  const before3 = (await rows())[2];
+  const expectFill = (every) => before3.flatMap((v, i) => (v || i % every === 0 ? [i] : []));
+  await page.getByTestId('rack-name-3').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Fill: every beat' }).click();
+  assert.deepEqual((await rows())[2].flatMap((v, i) => (v ? [i] : [])), expectFill(4), 'every beat');
+  await page.keyboard.press('Control+z');
+  await page.getByTestId('rack-name-3').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Fill: first beat of every bar' }).click();
+  assert.deepEqual((await rows())[2].flatMap((v, i) => (v ? [i] : [])), expectFill(16), 'every bar');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await rows())[2], before3);
+  // ...or removes it from the rack, steps and all (the kick too).
   await page.getByTestId('rack-name-2').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove from rack' }).click();
   await page.getByTestId('rack-name-2').waitFor({ state: 'detached' });
   assert.ok((await rows())[1].every((v) => v === 0));
   assert.equal((await rows())[0][0], 100, 'other sounds untouched');
   await page.getByTestId('rack-name-1').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove from rack' }).click();
   await page.getByTestId('rack-name-1').waitFor({ state: 'detached' });
   const hidden = await page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.kind === 'drums').pads.map((p) => !!p.hidden));
   assert.deepEqual(hidden.slice(0, 3), [true, true, false]);
@@ -672,7 +686,25 @@ await check('channel rack right-click: removes a step, removes a drum sound (and
   await input.fill('Keys');
   await input.press('Enter');
   assert.equal(await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i).name, id), 'Keys');
+  // Instrument rows have a volume knob like the drum sounds' level knobs.
+  assert.equal(await page.getByTestId(`channel-${id}`).locator('.knob').count(), 1);
+  // Drag another instrument onto the row: the channel swaps its sound and keeps its name, notes and mixer.
+  await page.getByLabel('Search the browser').fill('electric piano');
+  const inst = await page.getByTestId('inst/electric-piano').boundingBox();
+  const row = await page.getByTestId(`roll-preview-${id}`).boundingBox();
+  await page.mouse.move(inst.x + 30, inst.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(inst.x + 60, inst.y + 30, { steps: 3 });
+  await page.getByTestId('drag-ghost').waitFor();
+  await page.mouse.move(row.x + 60, row.y + 10, { steps: 6 });
+  await page.mouse.up();
+  await page.getByTestId('drag-ghost').waitFor({ state: 'detached' });
+  await page.getByLabel('Search the browser').fill('');
+  const swapped = await page.evaluate((i) => window.__veyra.history.get().channels.find((c) => c.id === i), id);
+  assert.equal(swapped.instrumentId, 'epiano');
+  assert.equal(swapped.name, 'Keys');
   await page.getByTestId(`channel-name-${id}`).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete channel' }).click();
   await page.waitForFunction((i) => !window.__veyra.history.get().channels.some((c) => c.id === i), id);
   assert.equal(await page.getByRole('menu').count(), 0);
 });
@@ -1329,8 +1361,56 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.match(await page.locator('.ai-msg.assistant').last().innerText(), /raised the drums/);
   await page.getByTestId('ai-undo').click();
   await page.evaluate(() => window.__veyra.history.undo());
+
+  // Sound design: a patch from a description on a new channel, saved to My presets.
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [
+        { type: 'text', text: 'Made a warm 80s pluck and saved it as Warm Pluck.' },
+        { type: 'tool_use', id: 'd1', name: 'design_synth', input: { new_channel: true, name: 'Warm Pluck', wave: 'square', cutoff_hz: 1600, filter_env: 0.5, decay_s: 0.3, sustain: 0, effects: [{ type: 'chorus' }] } },
+        { type: 'tool_use', id: 'd2', name: 'save_preset', input: { kind: 'synth', target: 'warm-pluck', name: 'Warm Pluck', category: 'Pluck' } },
+      ], stop_reason: 'tool_use', usage: { input_tokens: 2000, output_tokens: 80 } } };
+    });
+  });
+  await page.getByTestId('ai-input').fill('make a warm pluck like an 80s synth and save it');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  const designed = await page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.name === 'Warm Pluck'));
+  assert.equal(designed.kind, 'synth');
+  assert.equal(designed.synth.wave, 'square');
+  assert.deepEqual(designed.effects.map((e) => e.type), ['chorus']);
+  assert.ok(await page.evaluate(() => window.__aiRequests[0].tools.some((t) => t.name === 'design_synth')));
+  await page.getByLabel('Search the browser').fill('warm pluck');
+  await page.locator('.browser').getByText('Warm Pluck', { exact: true }).first().waitFor();
+  assert.match(await page.locator('.browser').innerText(), /My presets/);
+  await page.getByLabel('Search the browser').fill('');
+  await page.getByTestId('ai-undo').click();
   await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
+});
+
+await check('piano roll: the computer keyboard plays notes (Z row and Q row), and - / = change octave', async () => {
+  await page.evaluate(() => window.__veyra.setSession({ selectedChannel: 'synth', pianoOpen: true }));
+  await page.getByTestId('piano-window').waitFor();
+  await page.evaluate(() => {
+    window.__played = [];
+    const e = window.__veyra.engine;
+    const on = e.noteOn.bind(e);
+    window.__restoreNoteOn = () => { delete e.noteOn; };
+    e.noteOn = (n, v) => { window.__played.push(n); on(n, v); };
+  });
+  await page.getByTestId('piano-roll').focus();
+  const recBefore = await page.evaluate(() => window.__veyra.session.recording);
+  for (const k of ['z', 's', 'q', 'r']) { await page.keyboard.down(k); await page.keyboard.up(k); }
+  await page.keyboard.press('Equal');
+  await page.keyboard.press('z');
+  assert.deepEqual(await page.evaluate(() => window.__played), [48, 49, 60, 65, 60]);
+  assert.equal(await page.evaluate(() => window.__veyra.session.recording), recBefore, 'R plays a note here instead of arming recording');
+  assert.match(await page.getByTestId('typing-keys').innerText(), /C4/);
+  await page.keyboard.press('Minus');
+  await page.evaluate(() => { window.__restoreNoteOn(); window.__veyra.setSession({ pianoOpen: false }); });
 });
 
 await check('command bar (Ctrl+K) finds and runs an action; hover tips show the shortcut; the divider resets', async () => {

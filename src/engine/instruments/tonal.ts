@@ -273,7 +273,68 @@ const BASS: TonalInstrument = { id: 'bass-guitar', name: 'Bass Guitar', seconds:
 const BASS_808: TonalInstrument = { id: '808', name: '808 Bass', seconds: 2.2, low: 24, high: 64, render: make808(1.4) };
 const BASS_808_DIST: TonalInstrument = { id: '808-dist', name: '808 Distorted', seconds: 2.2, low: 24, high: 64, render: make808(5) };
 
-export const TONAL_INSTRUMENTS: TonalInstrument[] = [PIANO, EPIANO, GUITAR_CLEAN, GUITAR_DRIVE, GUITAR_LEAD, BASS, BASS_808, BASS_808_DIST];
+// ---------- Indian instruments ----------
+
+/**
+ * Sitar: a bright plucked string whose curved bridge (the jawari) makes it
+ * buzz, plus sympathetic strings (taraf) that ring along quietly, an octave
+ * and a fifth above, after the pluck.
+ */
+function sitar(note: number, sr: number): Float32Array {
+  const len = lengthFor(SITAR, note, sr);
+  const s = pluckedString(note, sr, len, { brightness: 0.95, sustain: 5, pickPos: 0.08, seed: note * 41 + 9 });
+  let m = 0;
+  for (let i = 0; i < len; i++) m = Math.max(m, Math.abs(s[i]));
+  const k = 1 / (m || 1);
+  const d = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const x = s[i] * k;
+    // The string grazes the curved bridge on one side: an uneven, buzzing fold that stays as the note fades.
+    const buzz = Math.tanh(6 * Math.max(0, x + 0.15)) - Math.tanh(0.9);
+    d[i] = x + 0.55 * buzz * (0.4 + 0.6 * Math.exp(-i / (sr * 1.2)));
+  }
+  highpass(d, 180, sr);
+  for (const [interval, gain, seed] of [[12, 0.12, 3], [19, 0.08, 5], [7, 0.06, 7]] as const) {
+    const t = pluckedString(note + interval, sr, len, { brightness: 0.6, sustain: 6, pickPos: 0.3, seed: note * 13 + seed });
+    const swell = sr * 0.15;
+    for (let i = 0; i < len; i++) d[i] += gain * t[i] * Math.min(1, i / swell);
+  }
+  // The gourd body: a little warmth, no harsh top.
+  lowpass(d, 6500, sr);
+  return finish(d, sr, 0.7);
+}
+
+/**
+ * Bansuri: a bamboo flute. A soft, nearly pure tone with a few weak
+ * overtones, breath noise around the note, a gentle start and a vibrato that
+ * comes in as the note is held.
+ */
+function bansuri(note: number, sr: number): Float32Array {
+  const len = lengthFor(BANSURI, note, sr);
+  const d = new Float32Array(len);
+  const f = noteHz(note);
+  const rnd = noise(note * 53 + 17);
+  const breath = new Float32Array(len);
+  for (let i = 0; i < len; i++) breath[i] = rnd();
+  highpass(breath, f * 0.8, sr);
+  lowpass(breath, Math.min(sr * 0.45, f * 3), sr);
+  let ph = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const vib = t < 0.4 ? 0 : Math.min(1, (t - 0.4) / 0.6) * 0.006 * Math.sin(TWO_PI * 5 * t);
+    ph += TWO_PI * f * (1 + vib) / sr;
+    const env = Math.min(1, t / 0.07) * (t > 0.2 ? 0.85 + 0.15 * Math.exp(-(t - 0.2) / 0.3) : 1);
+    const tone = Math.sin(ph) + 0.12 * Math.sin(2 * ph) + 0.05 * Math.sin(3 * ph);
+    d[i] = env * (tone + 0.35 * breath[i] * (0.5 + 0.5 * Math.exp(-t / 0.15)));
+  }
+  lowpass(d, 7000, sr);
+  return finish(d, sr, 0.7);
+}
+
+const SITAR: TonalInstrument = { id: 'sitar', name: 'Sitar', seconds: 4, low: 40, high: 88, render: sitar };
+const BANSURI: TonalInstrument = { id: 'bansuri', name: 'Bansuri Flute', seconds: 3, low: 55, high: 96, render: bansuri };
+
+export const TONAL_INSTRUMENTS: TonalInstrument[] = [PIANO, EPIANO, GUITAR_CLEAN, GUITAR_DRIVE, GUITAR_LEAD, BASS, BASS_808, BASS_808_DIST, SITAR, BANSURI];
 
 export function findTonal(id: string): TonalInstrument {
   return TONAL_INSTRUMENTS.find((i) => i.id === id) ?? PIANO;

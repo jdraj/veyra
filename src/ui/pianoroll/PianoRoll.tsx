@@ -9,6 +9,7 @@ import { engine, history, noteOffLive, noteOnLive, setSession, toast, useActiveK
 import { copyNotes, pasteStart, placeClip, type NoteClip } from '../../project/noteClipboard';
 import { Glyph } from '../components/icons';
 import { setWritingContext } from '../../ai/writing';
+import { clampBase, TYPING_BASE_DEFAULT, typingNote } from './typingKeys';
 
 /**
  * The piano roll: the synth notes of the selected pattern.
@@ -70,6 +71,10 @@ export function PianoRoll() {
   useEffect(() => () => setWritingContext({ selectedNoteIds: [] }), []);
   const [hoverPitch, setHoverPitch] = useState<number | null>(null);
   const [tool, setTool] = useState<'draw' | 'select'>('draw');
+  const [typing, setTypingState] = useState(() => localStorage.getItem('veyra.typingKeys') !== 'off');
+  const setTyping = (on: boolean) => { setTypingState(on); try { localStorage.setItem('veyra.typingKeys', on ? 'on' : 'off'); } catch { /* ignore */ } };
+  const [typingBase, setTypingBase] = useState(TYPING_BASE_DEFAULT);
+  const held = useRef(new Map<string, number>());
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [hasClip, setHasClip] = useState(clipboard !== null);
   const lastLength = useRef(PPQ / 2);
@@ -271,6 +276,23 @@ export function PianoRoll() {
     const ids = [...selected];
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    // Typing keys: play notes from the computer keyboard (they also record, like the MPK).
+    if (typing && !mod && !e.altKey) {
+      if (e.code === 'Minus' || e.code === 'Equal') {
+        e.preventDefault(); e.stopPropagation();
+        releaseTyped();
+        setTypingBase((b) => clampBase(b + (e.code === 'Minus' ? -12 : 12)));
+        return;
+      }
+      const n = typingNote(e.code, typingBase);
+      if (n !== null) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.repeat || held.current.has(e.code)) return;
+        held.current.set(e.code, n);
+        noteOnLive(n, 0.8);
+        return;
+      }
+    }
     if (mod && (k === 'c' || k === 'x' || k === 'v' || k === 'd')) {
       e.preventDefault();
       e.stopPropagation();
@@ -295,6 +317,17 @@ export function PianoRoll() {
     } else if (e.key === 'Escape') {
       setSelected(new Set());
     }
+  };
+
+  const onKeyUp = (e: React.KeyboardEvent) => {
+    const n = held.current.get(e.code);
+    if (n === undefined) return;
+    held.current.delete(e.code);
+    if (![...held.current.values()].includes(n)) noteOffLive(n);
+  };
+  const releaseTyped = () => {
+    for (const n of new Set(held.current.values())) noteOffLive(n);
+    held.current.clear();
   };
 
   const keyPitch = (e: React.PointerEvent) => {
@@ -357,6 +390,11 @@ export function PianoRoll() {
         <button className="btn small" onClick={paste} disabled={!hasClip} title="Paste after the copied notes; they stay selected so you can drag them (Ctrl+V)">Paste</button>
         <div className="sep" />
         <button className="btn small" onClick={quantizePatternNotes} title="Snap every note in this pattern to the grid">Quantize</button>
+        <button className={`btn small${typing ? ' on' : ''}`} aria-pressed={typing} data-testid="typing-keys"
+          onClick={() => { setTyping(!typing); scroller.current?.focus(); }}
+          title={`Typing keys: play notes from your computer keyboard while the piano roll is focused (click the notes area). Z X C V... is one octave (S D G H J are the black keys), Q W E R... the octave above. - and = change octave. Notes record like the MPK.`}>
+          <Glyph name="keys" size={12} /> Typing {typing ? `(Z = ${noteName(typingBase)})` : 'off'}
+        </button>
         <button className="btn small" onClick={clearNotes} title="Remove this channel's notes in this pattern" disabled={!notesNow.length}>Clear notes</button>
         <span className="hint-right">
           {session.playMode === 'song'
@@ -366,7 +404,7 @@ export function PianoRoll() {
               : 'Click to add, drag to move, right-click to delete. Ctrl-drag: box select. Ctrl+C / V: copy, paste'}
         </span>
       </div>
-      <div className="roll-scroll" ref={scroller} tabIndex={0} onKeyDown={onKey} data-testid="piano-roll">
+      <div className="roll-scroll" ref={scroller} tabIndex={0} onKeyDown={onKey} onKeyUp={onKeyUp} onBlur={releaseTyped} data-testid="piano-roll">
         <div className="roll-inner" style={{ width: KEYS_W + width, height }}>
           <canvas
             ref={keysCanvas}

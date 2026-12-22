@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { currentPattern, isInstrument, notesOf, padNoteKey, PATTERN_LENGTHS, patternTicks, STEP_TICKS, type DrumChannel, type InstrumentChannel } from '../../project/model';
 import { INSTRUMENTS } from '../../packs/builtin';
-import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel } from '../channels';
+import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
-import { addDrumSound, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
+import { addDrumSound, clearPadInPattern, fillPadRow, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
 import { openMenu } from '../components/ContextMenu';
 import { Knob } from '../components/Knob';
 import { useFrame } from '../components/useFrame';
@@ -13,6 +13,8 @@ import { useLibrary } from '../library';
 import type { Pattern } from '../../project/model';
 import { addFxPreset } from '../shaping';
 import { openShaper } from '../shaper/SoundShaper';
+import { fillChoices } from '../../project/fill';
+import { ticksPerBar } from '../../engine/transport/timing';
 
 /**
  * The channel rack: one row per drum sound, one cell per 16th step.
@@ -140,7 +142,7 @@ export function ChannelRack() {
         <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 34 }}>{pattern.swing}%</span>
         <button className="btn small" onClick={clearPattern} title="Remove every drum step in this pattern (piano roll notes stay)">Clear</button>
         {(() => {
-          const hint = session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click or drag to add steps, right-click or right-drag to remove, scroll a step for velocity. Right-click a name to remove it';
+          const hint = session.playMode === 'song' ? 'Song mode: switch to Pattern to loop this pattern' : 'Click or drag to add steps, right-click or right-drag to remove, scroll a step for velocity. Right-click a name for fills and remove';
           return <span className="hint-right" title={hint}>{hint}</span>;
         })()}
       </div>
@@ -182,15 +184,29 @@ export function ChannelRack() {
   );
 }
 
+/** Right-click on a drum sound's name: fill its row, clear it, or remove it from the rack. */
+function padRowMenu(e: React.MouseEvent, pad: number, name: string): void {
+  const row = e.currentTarget as HTMLElement;
+  const p = history.get();
+  const stepsPerBar = Math.max(1, Math.round(ticksPerBar(p.timeSignature) / STEP_TICKS));
+  const pat = currentPattern(p);
+  const hasSteps = pat.rows[pad]?.some((v) => v > 0) || notesOf(pat, padNoteKey(pad)).length > 0;
+  openMenu(e.clientX, e.clientY, [
+    ...fillChoices(stepsPerBar).map((f) => ({ label: f.label, action: () => fillPadRow(pad, f.every, f.label) })),
+    ...(hasSteps ? [{ label: 'Clear this row', action: () => clearPadInPattern(pad) }] : []),
+    { label: 'Remove from rack', action: () => leaveRow({ currentTarget: row } as unknown as React.SyntheticEvent, () => removePadFromRack(pad)) },
+  ], name);
+}
+
 function RackName({ pad, name, selected, notes, fx }: { pad: number; name?: string; selected: boolean; notes: number; fx: number }) {
   const { over, props: dropProps } = usePadDrop(pad);
   return (
     <button
       className={`rack-name${over ? ' drop' : ''}${name ? '' : ' missing'}${selected ? ' selected' : ''}`}
-      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click removes it from the rack. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
+      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click: fill the row (every bar, beat or 8th), clear it, or remove it. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
       onPointerDown={(e) => { if (e.button === 0) { engine?.previewPad(pad, 0.85); selectPad(pad); } }}
       onDoubleClick={() => openPianoRoll(padNoteKey(pad))}
-      onContextMenu={(e) => { e.preventDefault(); leaveRow(e, () => removePadFromRack(pad)); }}
+      onContextMenu={(e) => { e.preventDefault(); padRowMenu(e, pad, name ?? `Sound ${pad + 1}`); }}
       data-testid={`rack-name-${pad + 1}`}
       {...dropProps}
     >
@@ -219,9 +235,11 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
   const renaming = useSession().renamingChannel === ch.id;
   const setRenaming = (on: boolean) => setSession({ renamingChannel: on ? ch.id : null });
   const drop = useDropTarget(
-    (p) => (p.kind === 'synth-preset' && ch.kind === 'synth') || p.kind === 'fx-preset',
+    (p) => p.kind === 'synth-preset' || p.kind === 'instrument' || p.kind === 'fx-preset',
     (p) => {
-      if (p.kind === 'synth-preset') { selectChannel(ch.id); loadSynthPreset(p.preset); }
+      // A sound dropped on a row replaces that channel's sound; its notes and mixer settings stay.
+      if (p.kind === 'synth-preset') swapSound(ch.id, { synth: p.preset });
+      if (p.kind === 'instrument') swapSound(ch.id, { instrument: p.preset });
       if (p.kind === 'fx-preset') { selectChannel(ch.id); addFxPreset(ch.id, p.preset); openShaper('effects'); }
     },
   );
@@ -229,7 +247,14 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
   const notes = notesOf(pattern, ch.id);
   const pitches = notes.map((n) => n.pitch);
   const lo = Math.min(...pitches, 60), hi = Math.max(...pitches, 61);
-  const menu = (e: React.MouseEvent) => { e.preventDefault(); leaveRow(e, () => deleteChannel(ch.id)); };
+  const menu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const row = e.currentTarget as HTMLElement;
+    openMenu(e.clientX, e.clientY, [
+      { label: 'Rename (F2)', action: () => setRenaming(true) },
+      { label: 'Delete channel', action: () => leaveRow({ currentTarget: row } as unknown as React.SyntheticEvent, () => deleteChannel(ch.id)) },
+    ], ch.name);
+  };
   return (
     <div className={`rack-row synth-row${selected ? ' selected' : ''}${ch.mute ? ' muted' : ''}${drop.over ? ' drop' : ''}`} data-testid={`channel-${ch.id}`} {...drop.props}>
       {renaming ? (
@@ -247,7 +272,7 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
           onClick={() => selectChannel(ch.id)}
           onDoubleClick={() => openPianoRoll(ch.id)}
           onContextMenu={menu}
-          title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click to delete.`}
+          title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click for rename and delete.`}
           data-testid={`channel-name-${ch.id}`}
         >
           <Glyph name={channelIcon(ch)} size={13} />{ch.name}
@@ -260,6 +285,7 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
         title={ch.mute ? 'Muted. Click to unmute.' : 'Click to mute this channel'}
         onClick={() => toggleChannel(ch.id, 'mute')}
       />
+      <Knob target={`channel:${ch.id}.volume`} label="Volume" size={20} compact />
       <div
         className="roll-preview"
         style={{ width: pattern.steps * 24 - 2 }}
