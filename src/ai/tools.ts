@@ -7,13 +7,14 @@ import { applyEq, applyShape, editEffects, effectsOf } from '../ui/shaping';
 import { describeProject, type SoundName } from './describe';
 import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
 import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
+import { ARRANGE_TOOL_NAMES, ArrangeError, arrangeTools, runArrangeTool } from './arrange';
 
 /**
  * The tools the AI assistant may use: the same controls a person has in
  * Veyra's mixer, Sound shaper and effects, plus the writing tools in
- * writing.ts (drum steps, notes, patterns, new instruments), which it is told
- * to use only when asked to write music. There is no tool for the song
- * arrangement. Each tool changes a project draft and says what it did.
+ * writing.ts (drum steps, notes, patterns, new instruments) and the arranging
+ * tools in arrange.ts (timeline clips, sections, tracks), which it is told to
+ * use only when asked to write or arrange music. Each tool changes a project draft and says what it did.
  */
 
 type Tool = Anthropic.Beta.BetaTool;
@@ -124,6 +125,7 @@ export function aiTools(): Tool[] {
       },
     },
     ...writingTools(),
+    ...arrangeTools(),
   ];
 }
 
@@ -286,6 +288,10 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         return { text: JSON.stringify({ ok: true, tempo_bpm: s.tempo_bpm, key: s.key, master: s.master, shared_effects: s.shared_effects }), isError: false, change: [...new Set(parts)].join(', ') };
       }
       default:
+        if (ARRANGE_TOOL_NAMES.has(name)) {
+          const { text, change } = runArrangeTool(p, name, input);
+          return { text, isError: false, change };
+        }
         if (WRITING_TOOL_NAMES.has(name)) {
           const { text, change } = runWritingTool(p, name, input, nameOf);
           return { text, isError: false, change };
@@ -293,7 +299,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         throw new ToolError(`Unknown tool ${name}.`);
     }
   } catch (e) {
-    if (e instanceof ToolError || e instanceof WritingError) return { text: e.message, isError: true };
+    if (e instanceof ToolError || e instanceof WritingError || e instanceof ArrangeError) return { text: e.message, isError: true };
     throw e;
   }
 }

@@ -77,6 +77,7 @@ export function parseProject(text: string): ParseResult {
     clips: [],
     audioClips: [],
     tracks: [],
+    markers: [],
     key: {
       root: Number.isInteger(raw.key?.root) && raw.key.root >= 0 && raw.key.root < 12 ? raw.key.root : base.key.root,
       scale: isScaleId(raw.key?.scale) ? raw.key.scale : base.key.scale,
@@ -272,6 +273,13 @@ export function parseProject(text: string): ParseResult {
       solo: bool(t?.solo, false),
     };
   });
+  // Named sections (version 9). Older files have none.
+  const rawMarkers: any[] = Array.isArray(raw.markers) ? raw.markers : [];
+  for (const m of rawMarkers.slice(0, 64)) {
+    if (!m || typeof m.name !== 'string' || !m.name.trim() || !(typeof m.start === 'number' && Number.isFinite(m.start) && m.start >= 0 && m.start <= 1e9)) continue;
+    p.markers.push({ start: m.start, name: m.name.trim().slice(0, 30) });
+  }
+  p.markers.sort((a, b) => a.start - b.start);
   // Notes for a channel that is not in the file can't play: drop them.
   const keys = new Set(p.channels.map((c) => c.id));
   for (const pat of p.patterns) {

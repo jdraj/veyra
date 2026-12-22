@@ -1251,6 +1251,45 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /selected_notes_by_target/);
   await page.evaluate(() => window.__veyra.setSession({ pianoOpen: false }));
   await page.getByTestId('ai-keep').click();
+
+  // Arranging the song: sections, a drop without drums, and clips on the timeline, in one reply.
+  await page.evaluate(() => {
+    window.__veyra.history.apply('name pattern', (p) => { p.patterns.find((x) => x.id === p.currentPatternId).name = 'Main'; });
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [
+        { type: 'text', text: 'Intro 4, Chorus 8 with a 4-bar drop. Switch to Song mode to hear it.' },
+        { type: 'tool_use', id: 'a1', name: 'set_section', input: { bar: 1, name: 'Intro' } },
+        { type: 'tool_use', id: 'a2', name: 'set_section', input: { bar: 5, name: 'Chorus' } },
+        { type: 'tool_use', id: 'a3', name: 'set_section', input: { bar: 13, name: 'Drop' } },
+        { type: 'tool_use', id: 'a4', name: 'place_pattern', input: { pattern: 'Main', start_bar: 1, bars: 12 } },
+        { type: 'tool_use', id: 'a5', name: 'set_pattern', input: { duplicate: true, name: 'Main drop', clear_parts: ['drums'] } },
+        { type: 'tool_use', id: 'a6', name: 'place_pattern', input: { pattern: 'Main drop', start_bar: 13, bars: 4 } },
+      ], stop_reason: 'tool_use', usage: { input_tokens: 3000, output_tokens: 200 } } };
+    });
+    window.__veyra.setSession({ playMode: 'song' });
+  });
+  const clipsBefore = await page.evaluate(() => window.__veyra.history.get().clips.length);
+  await page.getByTestId('ai-input').fill('arrange this into a short song with a drop');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  const arranged = await page.evaluate(() => {
+    const p = window.__veyra.history.get();
+    return { markers: p.markers.map((m) => m.name), clips: p.clips.length, drop: p.patterns.find((x) => x.name === 'Main drop')?.rows.flat().some((v) => v > 0) };
+  });
+  assert.deepEqual(arranged.markers, ['Intro', 'Chorus', 'Drop']);
+  assert.equal(arranged.clips, clipsBefore + 2);
+  assert.equal(arranged.drop, false, 'the drop has no drum steps');
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /song_timeline/);
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /Song mode/);
+  await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/ai-arrangement.png' });
+  await page.evaluate(() => window.__veyra.setSession({ aiOpen: true }));
+  await page.getByTestId('ai-undo').click();
+  assert.deepEqual(await page.evaluate(() => window.__veyra.history.get().markers), []);
+  await page.evaluate(() => window.__veyra.setSession({ playMode: 'pattern' }));
   await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
 });
