@@ -5,6 +5,7 @@ import { ContextMenuHost } from '../components/ContextMenu';
 import { Logo } from '../components/icons';
 import { InstrumentsPanel } from '../instruments/InstrumentsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
+import { AudioPanel } from '../audio/AudioPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
 import { PianoRollWindow } from '../pianoroll/PianoRollWindow';
 import { SoundShaper } from '../shaper/SoundShaper';
@@ -109,8 +110,9 @@ export function App() {
           <button role="tab" aria-selected={session.dock === 'instruments'} className={`dock-tab${session.dock === 'instruments' ? ' active' : ''}`} onClick={() => setSession({ dock: 'instruments' })}>Instruments</button>
           <button role="tab" aria-selected={session.dock === 'mixer'} className={`dock-tab${session.dock === 'mixer' ? ' active' : ''}`} onClick={() => { setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); }}>Mixer</button>
           <button role="tab" aria-selected={session.dock === 'midi'} className={`dock-tab${session.dock === 'midi' ? ' active' : ''}`} onClick={() => setSession({ dock: 'midi' })}>MIDI</button>
+          <button role="tab" aria-selected={session.dock === 'audio'} className={`dock-tab${session.dock === 'audio' ? ' active' : ''}`} onClick={() => setSession({ dock: 'audio' })} data-testid="dock-audio">Audio</button>
         </div>
-        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'instruments' ? <InstrumentsPanel /> : session.dock === 'mixer' ? <Mixer /> : <MidiPanel />}</div>
+        <div className="dock-body">{session.dock === 'rack' ? <ChannelRack /> : session.dock === 'instruments' ? <InstrumentsPanel /> : session.dock === 'mixer' ? <Mixer /> : session.dock === 'audio' ? <AudioPanel /> : <MidiPanel />}</div>
       </section>
       <StatusBar />
 

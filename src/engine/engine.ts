@@ -11,10 +11,10 @@ import { MetronomeSource, type ClickEvent } from './transport/metronome';
 import { PatternSource, type DrumHit, type PlayMode, type SynthNote } from './sequencer/patterns';
 import { MidiClockSource } from './transport/midiClock';
 import { AudioClipSource, type AudioClipStart } from './sequencer/audioClips';
-import { PPQ, secondsPerTick } from './transport/timing';
+import { PPQ, secondsPerTick, ticksPerBeat } from './transport/timing';
 import type { SampledParams, SynthParams } from '../project/model';
 import type { LoadedKit } from './samples';
-import { audioClipTicks, defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, type Channel, type Project } from '../project/model';
+import { audioClipTicks, defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, trackChannel, type Channel, type Project } from '../project/model';
 
 type Instrument = PolySynth | MultiSampler;
 
@@ -38,6 +38,8 @@ const CHOKE_GROUPS: Record<string, number> = { 'hat-closed': 1, 'hat-open': 1 };
 export const PREVIEW_SECONDS = 5;
 const PREVIEW_FADE_IN = 0.008;
 const PREVIEW_FADE_OUT = 0.6;
+
+const NO_LOOP = { enabled: false, start: 0, end: 0 };
 
 export class Engine {
   readonly scheduler: Scheduler;
@@ -70,6 +72,10 @@ export class Engine {
   private readonly audioClips: AudioClipSource;
   private readonly audioPlaying = new Set<AudioBufferSourceNode>();
   private readonly clicks: { accent: AudioBuffer; normal: AudioBuffer };
+  /** While recording audio the loop is ignored, so a take lands on the timeline in one piece. */
+  ignoreLoop = false;
+  /** Where the latest playback started: this tick sounds (is scheduled) at this audio time. */
+  lastStart = { tick: 0, time: 0 };
   private readonly listeners = new Set<Listener>();
   private readonly pending = new Set<ReturnType<typeof setTimeout>>();
   private clock: WorkerClock | null = null;
@@ -108,7 +114,7 @@ export class Engine {
     this.scheduler = new Scheduler({
       now: () => ctx.currentTime,
       tempo: () => this.project.tempo,
-      loop: () => (this.patterns.mode === 'pattern' ? this.patterns.patternLoop() : this.project.loop),
+      loop: () => (this.ignoreLoop ? NO_LOOP : this.patterns.mode === 'pattern' ? this.patterns.patternLoop() : this.project.loop),
       sources: () => sources,
       dispatch: (ev, time) => this.dispatch(ev, time),
     });
@@ -168,12 +174,13 @@ export class Engine {
       this.strips.delete(id);
     }
     for (const ch of channels) {
-      if (!isInstrument(ch)) continue;
+      if (ch.kind === 'drums') continue;
       let strip = this.strips.get(ch.id);
       if (!strip) {
         strip = new ChannelStrip(this.ctx, this.master.input, this.sends);
         this.strips.set(ch.id, strip);
       }
+      if (!isInstrument(ch)) continue; // an audio channel is just its strip
       const inst = this.instruments.get(ch.id);
       const wanted = ch.kind === 'synth' ? PolySynth : MultiSampler;
       if (inst instanceof wanted) continue;
@@ -230,11 +237,13 @@ export class Engine {
     return this.scheduler.isPlaying;
   }
 
-  play(): void {
+  /** Start playback. `delay` (seconds) holds it back, e.g. for a count-in. */
+  play(delay = 0): void {
     if (this.isPlaying) return;
     this.resume();
     this.playStartTick = this.stoppedTick;
-    const startAt = this.ctx.currentTime + 0.05;
+    const startAt = this.ctx.currentTime + 0.05 + delay;
+    this.lastStart = { tick: this.stoppedTick, time: startAt };
     if (this.midiClock.enabled) this.midiOut?.([0xfa], startAt); // Start
     this.scheduler.start(this.stoppedTick, startAt);
     this.startAudioClipsAt(this.stoppedTick, startAt);
@@ -276,8 +285,9 @@ export class Engine {
       for (const inst of this.instruments.values()) inst.stopScheduled();
       this.drums.stopAll();
       this.stopAudioClips();
-      this.scheduler.start(t, this.ctx.currentTime + 0.03);
-      this.startAudioClipsAt(t, this.ctx.currentTime + 0.03);
+      this.lastStart = { tick: t, time: this.ctx.currentTime + 0.03 };
+      this.scheduler.start(t, this.lastStart.time);
+      this.startAudioClipsAt(t, this.lastStart.time);
     } else {
       this.stoppedTick = t;
     }
@@ -308,6 +318,28 @@ export class Engine {
     if (enabled === this.midiClock.enabled) return;
     this.midiClock.enabled = enabled;
     if (this.isPlaying) this.midiOut?.([enabled ? 0xfa : 0xfc], this.ctx.currentTime);
+  }
+
+  /** Click `beats` metronome beats (accent on each bar) starting now; returns how long they take in seconds. */
+  countIn(beats: number): number {
+    this.resume();
+    const ts = this.project.timeSignature;
+    const beat = secondsPerTick(this.project.tempo) * ticksPerBeat(ts);
+    const t0 = this.ctx.currentTime + 0.05;
+    for (let i = 0; i < beats; i++) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = i % ts.numerator === 0 ? this.clicks.accent : this.clicks.normal;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.6;
+      src.connect(g).connect(this.ctx.destination);
+      src.start(t0 + i * beat);
+    }
+    return beats * beat;
+  }
+
+  /** The input of a channel's mixer strip (to monitor a microphone through it). */
+  channelInput(id: string): AudioNode | null {
+    return this.strips.get(id)?.input ?? null;
   }
 
   setMetronome(enabled: boolean, volume: number): void {
@@ -529,18 +561,28 @@ export class Engine {
     if (!c || !buffer) return;
     const spt = secondsPerTick(p.tempo);
     const from = offset * spt;
-    const dur = audioClipTicks(c, p.tempo) * spt - from;
-    if (dur <= 0 || from >= buffer.duration) return;
+    const trim = c.trim ?? 0;
+    const len = audioClipTicks(c, p.tempo) * spt;
+    const dur = Math.min(len, buffer.duration - trim) - from;
+    if (dur <= 0) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     const g = this.ctx.createGain();
-    g.gain.value = c.gain;
-    src.connect(g).connect(this.audioOut);
-    // A 3 ms fade at the end so a trimmed sample doesn't click.
-    const end = time + Math.min(dur, buffer.duration - from);
-    g.gain.setValueAtTime(c.gain, Math.max(time, end - 0.003));
+    // A track with an audio channel plays through that channel's strip (EQ, effects, sends); others go to the master.
+    const route = trackChannel(p, c.lane);
+    src.connect(g).connect((route && this.strips.get(route.id)?.input) || this.audioOut);
+    // Clip gain with its fades (at least 3 ms, so cuts don't click), starting part-way in if playback starts mid-clip.
+    const end = time + dur;
+    const clipStart = time - from;
+    const fi = Math.max(0.003, Math.min(c.fadeIn ?? 0, len / 2)), fo = Math.max(0.003, Math.min(c.fadeOut ?? 0, len / 2));
+    const clipEnd = clipStart + Math.min(len, buffer.duration - trim);
+    const at = (t: number) => c.gain * Math.min(1, Math.max(0, (t - clipStart) / fi), Math.max(0, (clipEnd - t) / fo));
+    g.gain.setValueAtTime(at(time), time);
+    if (clipStart + fi > time) g.gain.linearRampToValueAtTime(at(clipStart + fi), clipStart + fi);
+    const foStart = Math.max(time, clipStart + fi, clipEnd - fo);
+    g.gain.setValueAtTime(at(foStart), foStart);
     g.gain.linearRampToValueAtTime(0, end);
-    src.start(time, from);
+    src.start(time, trim + from);
     src.stop(end);
     this.audioPlaying.add(src);
     src.onended = () => { this.audioPlaying.delete(src); g.disconnect(); };

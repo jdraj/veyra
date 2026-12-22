@@ -9,7 +9,7 @@ import type { Effect } from './effects';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 9;
+export const PROJECT_VERSION = 10;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -148,8 +148,18 @@ export interface SampledChannel extends ChannelBase {
 }
 
 export type InstrumentChannel = SynthChannel | SampledChannel;
+
+/**
+ * An audio channel (version 10): the mixer strip for a timeline track's
+ * samples and recordings (vocals, say), so they get EQ, compression, effects
+ * and sends like any channel. It has no notes; a track points to it.
+ */
+export interface AudioChannel extends ChannelBase {
+  kind: 'audio';
+}
+
 export const MAX_CHANNELS = 32;
-export type Channel = DrumChannel | InstrumentChannel;
+export type Channel = DrumChannel | InstrumentChannel | AudioChannel;
 
 export function isInstrument(c: Channel): c is InstrumentChannel {
   return c.kind === 'synth' || c.kind === 'sampled';
@@ -246,11 +256,16 @@ export interface AudioClip {
   length?: number;
   /** Clip level, 0..1. */
   gain: number;
+  /** Seconds cut from the start of the sample (version 10). Missing = 0. */
+  trim?: number;
+  /** Fade in and fade out, in seconds (version 10). Missing = none (a 3 ms anti-click fade still applies). */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 /** How long an audio clip lasts on the timeline, in ticks, at the project's tempo. */
 export function audioClipTicks(c: AudioClip, tempo: number): number {
-  const full = Math.max(1, Math.round(c.seconds / secondsPerTick(tempo)));
+  const full = Math.max(1, Math.round((c.seconds - (c.trim ?? 0)) / secondsPerTick(tempo)));
   return c.length !== undefined ? Math.min(c.length, full) : full;
 }
 
@@ -259,8 +274,17 @@ export interface TrackSettings {
   name: string;
   mute: boolean;
   solo: boolean;
+  /** The audio channel this track's samples and recordings play through (version 10). Missing = straight to the master. */
+  channel?: string;
 }
 export const TRACK_COUNT = 8;
+
+/** The audio channel a track plays through, if it has one. */
+export function trackChannel(p: Project, lane: number): AudioChannel | undefined {
+  const id = trackOf(p, lane).channel;
+  const c = id ? p.channels.find((x) => x.id === id) : undefined;
+  return c?.kind === 'audio' ? c : undefined;
+}
 
 export function trackOf(p: Project, lane: number): TrackSettings {
   return p.tracks[lane] ?? { name: `Track ${lane + 1}`, mute: false, solo: false };

@@ -33,7 +33,7 @@ export function audibleParts(p: Project, what: 'song' | 'pattern', soundName: (i
     if (c.mute || (solo && !c.solo)) continue;
     if (isInstrument(c)) {
       if (pats.some((x) => (x.notes[c.id]?.length ?? 0) > 0)) out.push({ key: c.id, name: c.name });
-    } else {
+    } else if (c.kind === 'drums') {
       c.pads.forEach((pad, i) => {
         if (pad.gain <= 0) return;
         const used = pats.some((x) => x.rows[i]?.some((v) => v > 0) || (x.notes[padNoteKey(i)]?.length ?? 0) > 0);
@@ -50,7 +50,7 @@ export function isolatePart(project: Project, key: string): Project {
   const p = structuredClone(project);
   const pad = padOfKey(key);
   if (key === 'samples') {
-    for (const c of p.channels) c.mute = true;
+    for (const c of p.channels) if (c.kind !== 'audio') c.mute = true;
     return p;
   }
   p.audioClips = [];

@@ -434,7 +434,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .add-row .btn { gap: 5px; color: var(--text-2); }
 
 /* Timeline track heads */
-.track-heads { width: 104px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--bg-1); }
+.track-heads { width: 128px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--bg-1); }
 .track-head { display: flex; align-items: center; gap: 3px; padding: 0 5px 0 8px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .track-head .track-name { flex: 1; min-width: 0; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 .track-head input { flex: 1; min-width: 0; height: 22px; font-size: 11px; }
@@ -748,3 +748,16 @@ select option:disabled { color: var(--text-3); }
 .save-preset input:focus { outline: none; border-color: var(--accent); }
 /* Instrument rows carry a mute light and a volume knob where drum rows have one level knob: a narrower name keeps the columns lined up. */
 .rack-row.synth-row .rack-name, .rack-row.synth-row .rack-rename { width: 90px; }
+
+/* Audio tab: input level and options */
+.input-meter { height: 6px; margin-top: 8px; background: var(--bg-3); border-radius: 3px; overflow: hidden; max-width: 320px; }
+.input-meter-fill { height: 100%; background: var(--accent-2); transition: width 40ms linear; }
+.input-meter-fill.hot { background: var(--coral); }
+.check-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-2); font-size: 12px; }
+.check-row input[type='range'] { flex: 1; max-width: 220px; }
+.error-text { color: var(--coral); }
+.ms.arm { font-size: 9px; }
+.ms.arm.on { color: var(--coral); border-color: var(--coral); background: rgba(255, 154, 61, 0.14); }
+.ms.arm.on.live { animation: arm-pulse 1s ease-in-out infinite; }
+@keyframes arm-pulse { 50% { background: rgba(255, 154, 61, 0.32); } }
+@media (prefers-reduced-motion: reduce) { .ms.arm.on.live { animation: none; } }

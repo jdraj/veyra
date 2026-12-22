@@ -149,7 +149,7 @@ const dbToFader = (d: number) => 0.8 * Math.pow(10, clamp(d, -60, 3.8) / 40);
 
 class ToolError extends Error {}
 
-function targetKind(p: Project, target: unknown): 'pad' | 'drums' | 'synth' | 'sampled' {
+function targetKind(p: Project, target: unknown): 'pad' | 'drums' | 'synth' | 'sampled' | 'audio' {
   if (typeof target !== 'string') throw new ToolError('target is missing');
   const pad = padOfKey(target);
   if (pad !== null) {
@@ -185,6 +185,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
       case 'set_envelope': {
         const kind = targetKind(p, t);
         if (kind === 'drums') throw new ToolError('The whole drum channel has no envelope; shape one drum sound ("drums:N") instead.');
+        if (kind === 'audio') throw new ToolError('An audio channel has no envelope; use EQ, effects or the mixer.');
         const patch: Record<string, number | boolean> = {};
         if (isNum(input.attack_s)) patch.attack = input.attack_s;
         if (isNum(input.decay_s)) patch.decay = input.decay_s;
@@ -280,7 +281,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
           if (!isNum(input.tone_hz)) throw new ToolError('Sampled instruments only have tone_hz.');
           c.params.tone = clamp(input.tone_hz, 300, 20000);
         } else {
-          throw new ToolError(`${kind === 'pad' ? 'A drum sound' : 'The drum channel'} has no instrument tone; use set_eq or effects.`);
+          throw new ToolError(`${kind === 'pad' ? 'A drum sound' : kind === 'audio' ? 'An audio channel' : 'The drum channel'} has no instrument tone; use set_eq or effects.`);
         }
         return done(p, t, `tone of ${nameOf(t)}`, soundName);
       }

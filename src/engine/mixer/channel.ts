@@ -26,7 +26,7 @@ export class ChannelStrip {
   private readonly compWet: GainNode;
   private readonly compDry: GainNode;
   private readonly volume: GainNode;
-  private readonly panner: StereoPannerNode;
+  private readonly panner: Panner;
   private readonly muteGain: GainNode;
   private readonly sendReverb: GainNode;
   private readonly sendDelay: GainNode;
@@ -59,7 +59,7 @@ export class ChannelStrip {
     this.compDry = ctx.createGain();
 
     this.volume = ctx.createGain();
-    this.panner = ctx.createStereoPanner();
+    this.panner = new Panner(ctx, sends ? Math.SQRT1_2 : 1);
     this.muteGain = ctx.createGain();
     this.output = ctx.createGain();
     this.analyser = ctx.createAnalyser();
@@ -72,9 +72,9 @@ export class ChannelStrip {
     // stereo, so a mono sound must already be stereo (panned, -3 dB in the
     // centre) or switching the compressor would change its level.
     this.input.connect(this.low).connect(this.mid).connect(this.high).connect(this.chain.input);
-    this.chain.output.connect(this.panner);
-    this.panner.connect(this.compDry).connect(this.volume);
-    this.panner.connect(this.comp).connect(this.compWet).connect(this.volume);
+    this.chain.output.connect(this.panner.input);
+    this.panner.output.connect(this.compDry).connect(this.volume);
+    this.panner.output.connect(this.comp).connect(this.compWet).connect(this.volume);
     this.volume.connect(this.muteGain).connect(this.output);
     this.muteGain.connect(this.analyser);
     this.output.connect(destination);
@@ -94,7 +94,7 @@ export class ChannelStrip {
   }
 
   setPan(pan: number): void {
-    this.panner.pan.setTargetAtTime(pan, this.ctx.currentTime, SMOOTH);
+    this.panner.set(pan, this.ctx.currentTime);
   }
 
   setAudible(audible: boolean): void {
@@ -172,4 +172,49 @@ export class ChannelStrip {
     this.peakHold = Math.max(peak, this.peakHold * 0.85);
     return this.peakHold;
   }
+}
+
+/**
+ * Pan that treats mono and stereo sounds the same. Chromium's StereoPannerNode
+ * takes 3 dB off a mono sound in the centre but not a stereo one, so one
+ * stereo sample (or a stereo effect) on a channel made everything on it 3 dB
+ * louder while it played. Here the input is always made stereo first, then
+ * each side gets an equal-power gain: a mono sound in the centre is -3 dB
+ * (as before, via `trim`), hard right it is full level on the right, and a
+ * stereo sound follows the same law. The master uses trim 1 (unity).
+ */
+export class Panner {
+  readonly input: GainNode;
+  readonly output: ChannelMergerNode;
+  private readonly left: GainNode;
+  private readonly right: GainNode;
+
+  constructor(ctx: BaseAudioContext, private readonly trim = Math.SQRT1_2) {
+    this.input = ctx.createGain();
+    this.input.channelCount = 2;
+    this.input.channelCountMode = 'explicit';
+    this.input.channelInterpretation = 'speakers';
+    const split = ctx.createChannelSplitter(2);
+    this.left = ctx.createGain();
+    this.right = ctx.createGain();
+    this.output = ctx.createChannelMerger(2);
+    this.input.connect(split);
+    split.connect(this.left, 0).connect(this.output, 0, 0);
+    split.connect(this.right, 1).connect(this.output, 0, 1);
+    const [l, r] = panGains(0, trim);
+    this.left.gain.value = l;
+    this.right.gain.value = r;
+  }
+
+  set(pan: number, at: number): void {
+    const [l, r] = panGains(pan, this.trim);
+    this.left.gain.setTargetAtTime(l, at, SMOOTH);
+    this.right.gain.setTargetAtTime(r, at, SMOOTH);
+  }
+}
+
+/** Equal-power gains for each side: unity in the centre before `trim`, sqrt 2 on the side panned to. */
+export function panGains(pan: number, trim = 1): [number, number] {
+  const theta = ((Math.min(1, Math.max(-1, pan)) + 1) * Math.PI) / 4;
+  return [Math.SQRT2 * Math.cos(theta) * trim, Math.SQRT2 * Math.sin(theta) * trim];
 }

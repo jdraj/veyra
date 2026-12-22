@@ -68,7 +68,7 @@ export interface Session {
   filePath: string | null;
   audioReady: boolean;
   audioError: string | null;
-  dock: 'rack' | 'instruments' | 'mixer' | 'midi';
+  dock: 'rack' | 'instruments' | 'mixer' | 'midi' | 'audio';
   /**
    * The selected channel: an instrument channel id, or `drums:<pad>` for a drum
    * sound. Your keyboard plays it and the piano roll edits its notes.
@@ -94,6 +94,8 @@ export interface Session {
   /** An autosave from a session that ended with unsaved changes, offered for restore. */
   restore: AutosaveData | null;
   recording: boolean;
+  /** The timeline track (lane) that R records the microphone onto, or null (R records notes and pads). */
+  armedTrack: number | null;
   playMode: 'pattern' | 'song';
   /** Piano roll grid and record quantize, in ticks (0 = off). */
   noteGrid: number;
@@ -127,7 +129,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, commandOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, commandOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, armedTrack: null, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -440,7 +442,7 @@ function loadPicked(picked: { path: string | null; text: string }): void {
     const { project, warnings } = parseProject(picked.text);
     engine?.stop();
     engine?.panic();
-    setSession({ recording: false });
+    setSession({ recording: false, armedTrack: null });
     history.reset(project);
     engine?.setPosition(0);
     setSession({ filePath: picked.path, lastAutosave: null });
@@ -458,7 +460,7 @@ export async function newProject(): Promise<void> {
   engine?.panic();
   history.reset(createDefaultProject());
   engine?.setPosition(0);
-  setSession({ filePath: null, lastAutosave: null });
+  setSession({ filePath: null, lastAutosave: null, armedTrack: null });
 }
 
 history.subscribe(() => bridge?.setDirty(history.dirty));

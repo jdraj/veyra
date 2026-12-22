@@ -22,6 +22,9 @@ let samples: UserSample[] = [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((fn) => fn());
 
+/** The library right now (outside React). */
+export const librarySamples = (): UserSample[] => samples;
+
 export function useLibrary(): UserSample[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => samples);
 }
@@ -80,12 +83,12 @@ export async function loadLibrary(ctx: BaseAudioContext, kit: LoadedKit): Promis
 export interface ImportResult { imported: UserSample[]; errors: string[] }
 
 /** Decode, store and register audio files. Files that fail are reported, not thrown. */
-export async function importFiles(ctx: BaseAudioContext, kit: LoadedKit, files: File[]): Promise<ImportResult> {
+export async function importFiles(ctx: BaseAudioContext, kit: LoadedKit, files: File[], maxBytes = MAX_BYTES): Promise<ImportResult> {
   const imported: UserSample[] = [];
   const errors: string[] = [];
   for (const file of files) {
-    if (file.size > MAX_BYTES) {
-      errors.push(`${file.name} is over 50 MB. Trim it or save it as MP3 first.`);
+    if (file.size > maxBytes) {
+      errors.push(`${file.name} is over ${Math.round(maxBytes / 1048576)} MB. Trim it or save it as MP3 first.`);
       continue;
     }
     try {

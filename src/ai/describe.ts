@@ -68,6 +68,9 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
         tone: { wave: s.wave, cutoff_hz: Math.round(s.cutoff), resonance: r(s.resonance), filter_env: r(s.envAmount), detune_cents: r(s.detune, 1), wobble_rate_hz: r(s.lfoRate), wobble_depth: r(s.lfoDepth) },
       };
     }
+    if (c.kind === 'audio') {
+      return { ...base, kind: 'audio channel (the mixer strip for a timeline track\'s samples and recordings)', tracks: p.tracks.flatMap((t, i) => (t.channel === c.id ? [i + 1] : [])) };
+    }
     const q = c.params;
     return {
       ...base, kind: `sampled instrument (${c.instrumentId})`, preset: c.presetName,

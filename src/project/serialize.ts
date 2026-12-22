@@ -163,9 +163,15 @@ export function parseProject(text: string): ParseResult {
   const synthDef = base.channels.find((c): c is SynthChannel => c.kind === 'synth')!;
   const seen = new Set<string>(['drums']);
   for (const c of rawChannels) {
-    if (!c || (c.kind !== 'synth' && c.kind !== 'sampled') || typeof c.id !== 'string' || seen.has(c.id)) continue;
+    if (!c || (c.kind !== 'synth' && c.kind !== 'sampled' && c.kind !== 'audio') || typeof c.id !== 'string' || seen.has(c.id)) continue;
     if (seen.size > MAX_CHANNELS) { warnings.push('Some channels were left out: a project can have up to 32.'); break; }
     seen.add(c.id);
+    if (c.kind === 'audio') {
+      // Audio channels (version 10): a mixer strip for a track's recordings.
+      const { synth: _s, presetName: _n, kind: _k, ...strip } = { ...synthDef, ...common(c, { ...synthDef, id: c.id, name: 'Audio' }) };
+      p.channels.push({ ...strip, kind: 'audio' });
+      continue;
+    }
     const def: Channel = { ...synthDef, id: c.id, name: c.kind === 'sampled' ? 'Instrument' : 'Synth' };
     const presetName = typeof c.presetName === 'string' ? c.presetName.slice(0, 60) : undefined;
     if (c.kind === 'synth') {
@@ -261,6 +267,9 @@ export function parseProject(text: string): ParseResult {
       seconds: Math.min(3600, ra.seconds), gain: num(ra.gain, 1, 0, 1, 'Audio clip level'),
     };
     if (ra.length !== undefined) a.length = num(ra.length, 960, 30, 1e9, 'Audio clip length');
+    if (ra.trim !== undefined) { const t = num(ra.trim, 0, 0, 3600, 'Audio clip trim'); if (t > 0 && t < a.seconds - 0.01) a.trim = t; }
+    if (ra.fadeIn !== undefined) { const t = num(ra.fadeIn, 0, 0, 60, 'Audio clip fade in'); if (t > 0) a.fadeIn = t; }
+    if (ra.fadeOut !== undefined) { const t = num(ra.fadeOut, 0, 0, 60, 'Audio clip fade out'); if (t > 0) a.fadeOut = t; }
     p.audioClips.push(a);
   }
   // Timeline tracks (version 5). Older files: every track on.
@@ -271,6 +280,7 @@ export function parseProject(text: string): ParseResult {
       name: typeof t?.name === 'string' && t.name.trim() ? t.name.slice(0, 40) : d.name,
       mute: bool(t?.mute, false),
       solo: bool(t?.solo, false),
+      ...(typeof t?.channel === 'string' ? { channel: t.channel } : {}),
     };
   });
   // Named sections (version 9). Older files have none.
@@ -280,8 +290,10 @@ export function parseProject(text: string): ParseResult {
     p.markers.push({ start: m.start, name: m.name.trim().slice(0, 30) });
   }
   p.markers.sort((a, b) => a.start - b.start);
-  // Notes for a channel that is not in the file can't play: drop them.
-  const keys = new Set(p.channels.map((c) => c.id));
+  // A track can only point to an audio channel that exists.
+  for (const t of p.tracks) if (t.channel && !p.channels.some((c) => c.id === t.channel && c.kind === 'audio')) delete t.channel;
+  // Notes for a channel that is not in the file (or an audio channel) can't play: drop them.
+  const keys = new Set(p.channels.filter((c) => c.kind !== 'audio').map((c) => c.id));
   for (const pat of p.patterns) {
     for (const k of Object.keys(pat.notes)) {
       if (keys.has(k) && k !== 'drums') continue;
