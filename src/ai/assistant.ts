@@ -31,7 +31,7 @@ type Reply = Anthropic.Beta.BetaMessage & { raw?: unknown };
  * by Google, so Veyra doesn't guess.
  */
 export const AI_MODELS = [
-  { id: 'auto-gemini', provider: 'gemini', name: 'Gemini Auto', blurb: 'Picks for you: Flash Lite for tweaks, Flash for writing music', input: 0, output: 0, cacheRead: 0 },
+  { id: 'auto-gemini', provider: 'gemini', name: 'Gemini Auto', blurb: 'Picks for you: Flash for writing music, Flash Lite for the rest (saves your free requests)', input: 0, output: 0, cacheRead: 0 },
   { id: 'auto-claude', provider: 'anthropic', name: 'Claude Auto', blurb: 'Picks for you: Haiku for tweaks, Sonnet for writing music', input: 0, output: 0, cacheRead: 0 },
   { id: 'claude-opus-5-5', provider: 'anthropic', name: 'Claude Opus 5.5', blurb: 'Smartest', input: 4, output: 20, cacheRead: 0.2 },
   { id: 'claude-sonnet-5-5', provider: 'anthropic', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
@@ -55,7 +55,9 @@ const MIX_CHECK = /\b(vocals?|recording|take|design|patch|presets?|sounds? like|
  */
 export function resolveModel(model: AiModel, text: string): AiModel {
   const heavy = WRITING.test(text) || MIX_CHECK.test(text);
-  if (model === 'auto-gemini') return heavy ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
+  // Gemini's free tier gives Flash only a small daily allowance, so Auto keeps it for writing music;
+  // mix checks, vocals and sound design work from Veyra's numbers and do well on Flash Lite.
+  if (model === 'auto-gemini') return WRITING.test(text) ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
   if (model === 'auto-claude') return heavy ? 'claude-sonnet-5-5' : 'claude-haiku-5-5';
   return model;
 }

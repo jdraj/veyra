@@ -2,6 +2,7 @@ import { app, ipcMain, safeStorage } from 'electron';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import { isExhausted, localTime, markExhausted, nextPacificMidnight, readQuota, type QuotaHit } from './geminiQuota';
 
 /**
  * The AI assistant's connection to Anthropic, with the person's own API key.
@@ -150,7 +151,12 @@ const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
 const REQUEST_TIMEOUT_MS = 40_000;
 
 class GeminiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  /** For a 429: which limit ran out. */
+  readonly quota?: QuotaHit;
+  constructor(readonly status: number, message: string, detail?: unknown) {
+    super(message);
+    if (status === 429) this.quota = readQuota(detail, message);
+  }
 }
 
 async function gemini(key: string, pathAndQuery: string, body?: unknown, signal?: AbortSignal): Promise<any> {
@@ -161,7 +167,7 @@ async function gemini(key: string, pathAndQuery: string, body?: unknown, signal?
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const json: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new GeminiError(res.status, json?.error?.message ?? res.statusText);
+  if (!res.ok) throw new GeminiError(res.status, json?.error?.message ?? res.statusText, json?.error);
   return json;
 }
 
@@ -172,7 +178,8 @@ function explainGemini(e: unknown): string {
     if (e.status === 400 && /api key/i.test(e.message)) return 'Google refused the API key. Check it in AI settings, or paste a new one.';
     if (e.status === 401 || e.status === 403) return 'Google refused the API key, or it is not allowed to use this model.';
     if (e.status === 503 || (e.status >= 500 && e.status < 600)) return 'Google\'s Gemini servers are overloaded right now (common on the free tier at busy times). Veyra waited and retried, and tried the lighter Gemini models too. Try again in a few minutes, or switch to a Claude model in AI settings.';
-    if (e.status === 429) return 'Your Gemini key hit its limit for now (the free tier allows a few requests a minute). Wait a minute and try again.';
+    if (e.status === 429 && e.quota?.kind === 'day') return `Your Gemini key has used today's free requests (Flash and Flash Lite each have their own daily allowance, and Veyra tried both). They reset at ${localTime(nextPacificMidnight())} your time (midnight in California). Until then, the quick fix buttons still work, or use a Claude key, or turn on billing for the key in Google AI Studio.`;
+    if (e.status === 429) return 'Gemini\'s free tier allows only a few requests a minute, and they ran out even after Veyra waited and tried the lighter model. Wait a minute before the next request; a Check mix or Vocal chain uses two or three requests.';
     if (e.status === 404) return 'Google does not offer that Gemini model to this key. Try the other one in AI settings.';
     return `Gemini error ${e.status}: ${e.message}`;
   }
@@ -224,8 +231,8 @@ async function geminiReply(key: string, req: AiRequest, signal: AbortSignal, onT
     // Gemini's newer models think hard before answering unless told otherwise, which is most of the wait.
     generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: req.fast === false ? 'MEDIUM' : 'LOW' } },
   };
-  const { json, model } = await geminiWithRetry(key, req.model, body, signal, onText);
-  const notice = model !== req.model ? `${GEMINI_NAMES[req.model] ?? req.model} was busy, so ${GEMINI_NAMES[model] ?? model} answered.` : undefined;
+  const { json, model, why } = await geminiWithRetry(key, req.model, body, signal, onText);
+  const notice = model !== req.model ? `${GEMINI_NAMES[req.model] ?? req.model} ${why ?? 'was busy'}, so ${GEMINI_NAMES[model] ?? model} answered.` : undefined;
   const cand = json?.candidates?.[0];
   const raw = cand?.content ?? { role: 'model', parts: [] };
   const content: any[] = [];
@@ -258,14 +265,19 @@ const GEMINI_FALLBACK: Record<string, string> = { 'gemini-pro-latest': 'gemini-f
 const BUSY_WAITS_MS = [1000, 2500];
 const isBusy = (e: unknown) => e instanceof GeminiError && (e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504);
 
-async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal, onText: (t: string) => void): Promise<{ json: any; model: string }> {
+async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal, onText: (t: string) => void): Promise<{ json: any; model: string; why?: string }> {
   let model = first;
+  let why: string | undefined;
   let sent = false;
   const tell = (t: string) => { sent = true; onText(t); };
+  // Don't spend a request on a model whose free daily allowance is already used up.
+  while (isExhausted(model) && GEMINI_FALLBACK[model]) { model = GEMINI_FALLBACK[model]; why = 'had used its free requests for today'; }
+  if (isExhausted(model)) throw new GeminiError(429, 'daily limit', { details: [{ violations: [{ quotaId: 'PerDay' }] }] });
   for (;;) {
+    let waitedForMinute = false;
     for (let attempt = 0; ; attempt++) {
       try {
-        return { json: await geminiStream(key, model, body, signal, tell), model };
+        return { json: await geminiStream(key, model, body, signal, tell), model, why };
       } catch (e) {
         // Part of the answer is already on screen: asking again would repeat it.
         if (sent) throw e;
@@ -274,13 +286,32 @@ async function geminiWithRetry(key: string, first: string, body: unknown, signal
           delete (body as any).generationConfig.thinkingConfig;
           continue;
         }
+        if (signal.aborted) throw e;
+        if (e instanceof GeminiError && e.status === 429) {
+          const q = e.quota!;
+          if (q.kind === 'day') markExhausted(model);
+          // A per-minute limit that clears soon: wait for it once, on the same model.
+          else if (!waitedForMinute && (q.retryAfter ?? 15) <= 30) {
+            waitedForMinute = true;
+            await new Promise((r) => setTimeout(r, Math.min(30, (q.retryAfter ?? 15) + 0.5) * 1000));
+            if (signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
+            continue;
+          }
+          // Each model has its own allowance: the lighter one may still have some.
+          const next = GEMINI_FALLBACK[model];
+          if (!next || isExhausted(next)) throw e;
+          model = next;
+          why = q.kind === 'day' ? 'had used its free requests for today' : 'hit its per-minute limit';
+          break;
+        }
         const timedOut = e instanceof Error && e.name === 'TimeoutError';
-        if ((!isBusy(e) && !timedOut) || signal.aborted) throw e;
+        if (!isBusy(e) && !timedOut) throw e;
         if (timedOut) attempt = BUSY_WAITS_MS.length; // waited long enough already: go straight to a lighter model
         if (attempt >= BUSY_WAITS_MS.length) {
           const next = GEMINI_FALLBACK[model];
           if (!next) throw timedOut ? e : new GeminiError(503, 'busy');
           model = next;
+          why = 'was busy';
           break;
         }
         await new Promise((r) => setTimeout(r, BUSY_WAITS_MS[attempt] * (0.8 + Math.random() * 0.4)));
@@ -309,14 +340,14 @@ async function geminiStream(key: string, model: string, body: unknown, signal: A
     if (!res.ok || !res.body) {
       const json: any = await res.json().catch(() => ({}));
       const err = Array.isArray(json) ? json[0]?.error : json?.error;
-      throw new GeminiError(res.status, err?.message ?? res.statusText);
+      throw new GeminiError(res.status, err?.message ?? res.statusText, err);
     }
     const parts: any[] = [];
     let finishReason: string | undefined;
     let usageMetadata: unknown;
     let promptFeedback: unknown;
     const take = (chunk: any) => {
-      if (chunk?.error) throw new GeminiError(chunk.error.code ?? 500, chunk.error.message ?? 'Gemini error');
+      if (chunk?.error) throw new GeminiError(chunk.error.code ?? 500, chunk.error.message ?? 'Gemini error', chunk.error);
       const cand = chunk?.candidates?.[0];
       for (const part of cand?.content?.parts ?? []) {
         const last = parts.at(-1);

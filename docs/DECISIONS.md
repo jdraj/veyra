@@ -465,3 +465,10 @@ as for pattern clips.
 - **Quick fixes teach offline.** Each quick fix has a fixed lesson written in coach.ts, so coach mode works without a key or internet.
 - **The instruction goes in the request, not the system prompt**, so turning coach mode on or off doesn't change the cached system prompt.
 - **The key button is now just a key icon** (with a tooltip), as Jai asked in PR 21's list, to make room for Coach and Taste in the window's title bar.
+
+## 51. Gemini free-tier limits (22 Dec)
+
+- **Read the 429, don't guess.** Google's 429 lists the quota that ran out (an id containing PerDay or PerMinute) and a retry delay. Veyra uses those instead of always saying "wait a minute", which was wrong once the daily limit was used.
+- **Per minute:** wait the given delay once (capped at 30 s, default 15 s) on the same model, then fall back to the lighter model. **Per day:** remember the model as used up until the next midnight Pacific (when Google resets daily limits) and go straight to the lighter model without spending a request. Each model has its own allowance.
+- **Auto uses Flash only for writing music.** Google no longer publishes fixed free-tier numbers (AI Studio shows each project's), and reports put Flash at a small daily allowance with Flash Lite larger. Mix checks, vocals and sound design work from Veyra's measurements and do well on Flash Lite. Pro is treated as not free: picked by hand, a daily 429 falls back to Flash.
+- **Requests per reply:** a simple change is 1 request (the reply explains and changes at once); Check mix, Vocal chain and anything that measures first is 2, sometimes 3.
