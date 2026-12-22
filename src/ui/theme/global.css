@@ -587,6 +587,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .ai-msg.working.streaming { color: var(--text-2); }
 .ai-quick .chip.accent { border-color: var(--accent); color: var(--accent-2); }
 .ai-activity { color: var(--accent-2); }
+.ai-key-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: var(--radius); border: 1px solid var(--line-2); background: none; color: var(--text-2); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.ai-key-btn:hover:not(:disabled), .ai-key-btn.on { color: var(--text); border-color: var(--accent); }
+.ai-key-btn:disabled { opacity: 0.4; cursor: default; }
 .ai-slow { margin-top: 4px; font-size: 11.5px; color: var(--text-3); }
 .ai-fast { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; color: var(--text-2); line-height: 1.45; cursor: pointer; }
 .ai-fast input { margin-top: 2px; accent-color: var(--accent); }
@@ -736,3 +739,9 @@ select option:disabled { color: var(--text-3); }
 .cmd-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmd-group { color: var(--text-3); font-size: 11px; }
 .cmd-empty { padding: 14px; color: var(--text-3); font-size: 12.5px; }
+
+.save-preset { display: inline-flex; gap: 4px; align-items: center; }
+.save-preset input { width: 130px; height: 24px; background: var(--bg-1); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 6px; font: inherit; font-size: 12px; }
+.save-preset input:focus { outline: none; border-color: var(--accent); }
+/* Instrument rows carry a mute light and a volume knob where drum rows have one level knob: a narrower name keeps the columns lined up. */
+.rack-row.synth-row .rack-name, .rack-row.synth-row .rack-rename { width: 90px; }

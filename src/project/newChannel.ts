@@ -34,3 +34,21 @@ export function createInstrumentChannel(p: Project, spec: NewChannel, id = chann
     ? { ...common, kind: 'synth', synth: { ...(spec.params ?? defaultSynth()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) }
     : { ...common, kind: 'sampled', instrumentId: spec.instrumentId, params: { ...(spec.params ?? defaultSampled()) }, ...(spec.presetName ? { presetName: spec.presetName } : {}) };
 }
+
+/**
+ * Swap the sound of an instrument channel (a piano for an electric piano, a
+ * synth patch for a guitar...) and keep everything else: its notes (same id),
+ * mixer settings and effects. The name follows the new sound unless you had
+ * renamed the channel yourself.
+ */
+export function swapChannelSound(p: Project, ch: InstrumentChannel, spec: NewChannel): InstrumentChannel {
+  const fresh = createInstrumentChannel({ ...p, channels: p.channels.filter((c) => c.id !== ch.id) }, spec, ch.id);
+  const oldDefault = ch.name === (ch.presetName ?? '') || ch.name === channelBaseName(ch.kind === 'synth' ? { kind: 'synth' } : { kind: 'sampled', instrumentId: ch.instrumentId });
+  return {
+    ...fresh,
+    name: oldDefault ? fresh.name : ch.name,
+    volume: ch.volume, pan: ch.pan, mute: ch.mute, solo: ch.solo, eq: ch.eq, comp: ch.comp,
+    sends: { ...ch.sends, ...(spec.reverb !== undefined ? { reverb: spec.reverb } : {}) },
+    effects: ch.effects.length ? ch.effects : fresh.effects,
+  };
+}

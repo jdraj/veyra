@@ -88,8 +88,8 @@ export function AiPanel() {
           </button>
           <button className={scope === 'song' ? 'on' : ''} aria-pressed={scope === 'song'} onClick={() => setScope('song')}>Whole song</button>
         </div>
-        <button className={`icon-btn${settings ? ' on' : ''}`} aria-label="AI settings" title="AI settings: your API key and model" onClick={() => setSettings((v) => !v)} disabled={!desktop}>
-          <Glyph name="pencil" size={13} />
+        <button className={`ai-key-btn${settings ? ' on' : ''}`} aria-label="AI settings: API key and model" title="Your API key and model" onClick={() => setSettings((v) => !v)} disabled={!desktop} data-testid="ai-key-btn">
+          <Glyph name="key" size={14} /><span>{keyState?.hasKey ? 'Key & model' : 'Add key'}</span>
         </button>
       </>}
     >
@@ -140,7 +140,7 @@ export function AiPanel() {
             <div className="ai-input">
               <textarea
                 value={text}
-                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Use a quick fix above, or add an API key in AI settings'}
+                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Use a quick fix above, or press Add key to add an API key'}
                 disabled={!aiAvailable()}
                 rows={2}
                 aria-label="Message to the AI assistant"

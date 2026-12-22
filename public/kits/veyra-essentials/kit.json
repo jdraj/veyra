@@ -213,6 +213,42 @@
       "name": "Laser",
       "file": "ess-vinyl-stop.wav",
       "category": "FX"
+    },
+    {
+      "id": "tabla-na",
+      "name": "Tabla Na",
+      "file": "tabla-na.wav",
+      "category": "World"
+    },
+    {
+      "id": "tabla-tin",
+      "name": "Tabla Tin",
+      "file": "tabla-tin.wav",
+      "category": "World"
+    },
+    {
+      "id": "tabla-tun",
+      "name": "Tabla Tun",
+      "file": "tabla-tun.wav",
+      "category": "World"
+    },
+    {
+      "id": "tabla-ge",
+      "name": "Tabla Ge",
+      "file": "tabla-ge.wav",
+      "category": "World"
+    },
+    {
+      "id": "tabla-dha",
+      "name": "Tabla Dha",
+      "file": "tabla-dha.wav",
+      "category": "World"
+    },
+    {
+      "id": "ghungroo",
+      "name": "Ghungroo Bells",
+      "file": "ghungroo.wav",
+      "category": "World"
     }
   ]
 }

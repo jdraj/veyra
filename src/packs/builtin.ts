@@ -63,6 +63,8 @@ export const INSTRUMENTS: InstrumentPreset[] = [
   { id: 'bass-guitar', name: 'Bass Guitar', category: 'Bass', instrumentId: 'bass-guitar', params: { attack: 0.002, release: 0.2, tone: 9000 }, reverb: 0 },
   { id: '808-bass', name: '808 Bass', category: '808', instrumentId: '808', params: { attack: 0.001, release: 0.12, tone: 20000 }, reverb: 0 },
   { id: '808-dist', name: '808 Distorted', category: '808', instrumentId: '808-dist', params: { attack: 0.001, release: 0.12, tone: 9000 }, reverb: 0 },
+  { id: 'sitar', name: 'Sitar', category: 'World', instrumentId: 'sitar', params: { attack: 0.002, release: 0.8, tone: 16000 }, reverb: 0.25 },
+  { id: 'bansuri', name: 'Bansuri Flute', category: 'World', instrumentId: 'bansuri', params: { attack: 0.03, release: 0.35, tone: 14000 }, reverb: 0.3 },
 ];
 
 export const STARTER_BEATS: BeatSetPack = {

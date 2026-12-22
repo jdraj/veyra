@@ -1,3 +1,4 @@
+import { fillSteps } from '../project/fill';
 import { allNotes, audioClipTicks, clipLength, type AudioClip, type Clip, createPattern, currentPattern, newId, padNoteKey, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet } from '../packs/types';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
@@ -387,6 +388,15 @@ export function placeAudioClip(soundId: string, lane: number, start: number): st
   });
   setSession({ selectedClip: id });
   return id;
+}
+
+/** Fill a drum sound's row in this pattern, every `every` steps (existing steps stay). */
+export function fillPadRow(pad: number, every: number, label: string): void {
+  const name = kit?.sounds.get(history.get().channels.find((c): c is DrumChannel => c.kind === 'drums')?.pads[pad]?.soundId ?? '')?.name ?? `Sound ${pad + 1}`;
+  update(`${label.replace('Fill: ', 'Fill ')} (${name})`, (d) => {
+    const x = currentPattern(d);
+    x.rows[pad] = fillSteps(x.rows[pad], every);
+  });
 }
 
 /** Right-click on a drum sound's row: remove its steps and notes from this pattern. */

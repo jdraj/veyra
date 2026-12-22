@@ -407,3 +407,17 @@ as for pattern clips.
 - **Findings are conservative.** Flags fire only for clear problems (very quiet or very loud, peaks over -1 dBTP, little crest, out-of-phase or wide lows, extreme band shares). Band shares are given as numbers for the model to judge, because there is no single correct balance across styles.
 - **A reply that asks to listen always continues.** The early finish from stage 1 would otherwise end the reply before the model saw the numbers.
 - **Master level and limiter became AI controls** (set_mixer target "master"), since loudness findings often need them.
+
+## 44. AI stage 5: designing sounds, on today's synth
+
+- **Built on the current synth now, synth designer later** (Jai's choice, 22 Dec). The preset store and the AI patch tool are what the designer needs anyway; when it lands, design_synth gains its new controls.
+- **User presets live on the PC, not in projects** (localStorage `veyra.myPresets.v1`), so every project can use them. Saving with an existing name updates that preset. Everything read back is range-checked, like project files.
+- **One call per sound.** design_synth sets every synth setting (and optionally the chain) in one tool call, matching the "one round trip" speed rule, and save_preset runs only when the user asks to save.
+- **Saving is outside undo.** Undo takes back the sound change on the channel; a saved preset stays in My presets until removed (right-click in the browser).
+
+## 45. Channel rack and piano roll changes (22 Dec)
+
+- **Right-click on a drum row opens a small menu** again (Jai changed their mind from instant delete): Fill first beat of every bar / every beat / every 8th, Clear this row, Remove from rack. Fills add hits and keep existing ones. Right-click on steps still erases instantly.
+- **Dropping a sound on an instrument row swaps it**, keeping the channel id (so its notes), mixer and effects. The name follows the new sound unless the user had renamed the channel.
+- **Typing keys use physical key positions** (KeyboardEvent.code), FL-style: Z row plus S D G H J for one octave, Q row plus numbers for the next, - and = shift the octave. They only work while the piano roll has focus, where they take priority over the single-letter shortcuts (L, M, R).
+- **Indian instruments are synthesised for now** under stable ids (sitar, bansuri, tabla-*, ghungroo) so recorded CC0/CC-BY versions can replace them later without breaking projects.
