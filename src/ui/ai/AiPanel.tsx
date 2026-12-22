@@ -4,6 +4,7 @@ import { Glyph } from '../components/icons';
 import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
+import { vocalFocus, vocalPrompt } from '../../ai/vocals';
 import { AI_MODELS, aiAvailable, aiStore, askAi, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
 
@@ -63,6 +64,7 @@ export function AiPanel() {
   const target = activeKey(project, s.selectedChannel);
   const focus = scope === 'song' ? null : target;
   const focusLabel = focusName(project, target, soundName);
+  const vocal = vocalFocus(project, s.armedTrack, s.selectedClip);
   const ready = aiAvailable() && (!desktop || !!keyState?.keys[providerOf(model)]);
   const submit = () => {
     if (!text.trim() || ai.busy) return;
@@ -133,6 +135,10 @@ export function AiPanel() {
             <div className="ai-quick" role="group" aria-label="Quick fixes (instant, no AI needed)" data-testid="ai-quick">
               <button className="chip accent" disabled={ai.busy || !ready} onClick={() => void askAi(MIX_CHECK_PROMPT, null, model, { fast })} data-testid="ai-mix-check"
                 title="Check mix: Veyra renders and measures the whole mix on this PC (loudness, balance, clashing parts) and the AI fixes the biggest problems. Only the numbers are sent, never the audio.">Check mix</button>
+              {vocal && (
+                <button className="chip accent" disabled={ai.busy || !ready} onClick={() => void askAi(vocalPrompt(vocal), null, model, { fast })} data-testid="ai-vocal-chain"
+                  title={`Vocal chain: Veyra measures the recording on ${vocal.name} on this PC (noise, mud, s sounds, how even it is) and the AI builds an EQ, compressor and effects chain that fits the song. Only the numbers are sent, never the audio.`}>Vocal chain</button>
+              )}
               {QUICK_FIXES.filter((f) => (focus !== null ? !SONG_ONLY.includes(f.id) : SONG_FIXES.includes(f.id))).map((f) => (
                 <button key={f.id} className="chip" disabled={ai.busy} onClick={() => quickFix(f.id, focus)} title={`${f.label}: instant, done by Veyra itself without the AI`}>{f.label}</button>
               ))}

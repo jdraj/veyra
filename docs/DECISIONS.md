@@ -442,3 +442,12 @@ as for pattern clips.
 - **Track audio channels (format 10).** `AudioChannel` is a third channel kind with no instrument; `TrackSettings.channel` points at it. Older files have none and play samples straight to the master as before.
 - **Pan law changed.** Channels now pan with a splitter-based balance at -3 dB per side (the master at unity), replacing StereoPannerNode, which played stereo sources 3 dB louder than mono ones at centre. Mono sources sound the same as before; stereo sources on a channel are 3 dB quieter at centre, which removes the jump described in 46.
 - **Trim and fades** are stored on the clip (`trim`, `fadeIn`, `fadeOut` in seconds) and set from the Audio tab; trimming the start keeps the rest of the sample where it was on the timeline.
+
+## 48. AI stage 6: help with recorded vocals (22 Dec)
+
+- **Measure, then build.** The AI first calls `analyze_vocal` (read-only, measured on the PC from the take buffers, no render), then `vocal_chain` with the suggested numbers. Like `analyze_mix`, a reply that measured always continues to a second round trip.
+- **Styles, not free-for-all.** `vocal_chain` applies a tested recipe per style (high-pass as the first effect, EQ, compressor, style effects) and takes only a few overrides (high-pass, threshold, compression amount, mud cut, reverb, de-ess). That keeps results predictable and one undo step.
+- **Compressor threshold from the take.** Threshold = loud-phrase level (90th percentile of 50 ms frames) minus 3, 7 or 11 dB for light, medium or heavy, with ratios 2, 3.5 and 6.
+- **Rumble is judged on its own.** Level, voicing and noise floor ignore the band under 80 Hz, so steady low hum doesn't look like loud singing.
+- **No dynamic de-esser yet.** Web Audio's compressor can't be keyed from the s band and has a fixed look-ahead delay, so a split-band de-esser would comb-filter. De-ess is a gentle high-shelf cut at 6.5 kHz instead, and the AI says so.
+- **Which recording.** The Vocal chain button works on the armed track's channel, else the selected sample's track, else the first audio channel with recordings.

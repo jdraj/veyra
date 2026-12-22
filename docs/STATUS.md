@@ -1,6 +1,6 @@
 # Veyra status
 
-Last updated: 2026-12-22 (phase 5: recording)
+Last updated: 2026-12-22 (AI stage 6: vocals)
 
 ## Working now
 
@@ -59,3 +59,4 @@ Last updated: 2026-12-22 (phase 5: recording)
 | Recording (phase 5) | Arm a timeline track with its round button and press R (or the record button): Veyra records your microphone onto that track from the playhead, in song mode, ignoring the loop, with an optional one-bar count-in. Press R or Space to stop. Takes are moved earlier by the delay Windows reports (output plus input), plus a manual correction in ms, and the count-in is trimmed off. Each take is saved as a 24-bit mono WAV in your sample library ("Take 1 - Vocals") and placed as a clip. Audio tab: input device, level meter, hear yourself through the track's channel and effects, count-in, delay correction, and trim start / fade in / fade out for the selected sample (fades are drawn on the clip). Windows audio, no ASIO (Jai's choice) |
 | Track channels (phase 5) | Each timeline track can have its own mixer channel (made when you arm it), so recordings and samples on it get EQ, compressor, effects, sends, pan and fader. Tracks without one still play straight to the master. Project format 10 |
 | Stereo fix (phase 5) | A stereo sound (your own sample on a pad, a stereo effect) no longer makes its channel 3 dB louder: channels pan with a balance that treats mono and stereo the same. Older projects with stereo effects can sound up to 3 dB quieter on those channels, which is the fix |
+| AI stage 6: vocals | `analyze_vocal` measures the recordings on a track's audio channel on this PC: loudness, peaks and clipping, background noise, rumble, boom, mud, presence, sibilance (s sounds), and how even the level is, with plain findings and suggested settings. `vocal_chain` builds the whole chain in one undo step: high-pass, EQ, compressor and the effects of a style (clean, warm, bright pop, rap, R&B airy, lo-fi, telephone). A Vocal chain button in the AI window does both, choosing a style that fits the song. Only numbers are sent, never audio. De-essing is a gentle fixed top cut, not a dynamic de-esser |

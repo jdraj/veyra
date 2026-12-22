@@ -4,6 +4,7 @@ import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
 import { analyzeMix, LISTEN_TOOL, type Renderer } from './listen';
+import { channelAudio, measureVocal, VOCAL_LISTEN_TOOL } from './vocals';
 import { renderOffline } from '../engine/render/offline';
 import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
 import { setWritingContext } from './writing';
@@ -44,7 +45,7 @@ export const modelName = (model: AiModel) => AI_MODELS.find((m) => m.id === mode
 /** Asking for music to be written (rather than a change to the sound). */
 const WRITING = /\b(beats?|groove|rhythm|drum (pattern|part|loop)|melod(y|ies|ic)|chords?|progression|bass ?lines?|riffs?|hooks?|arp(eggio)?s?|fills?|variations?|compose|write|program|notes?|patterns?|loops?|parts?|songs?|tracks?|verse|chorus|intro|outro)\b/i;
 /** Asking for a mix check: the stronger model reads the measurements better. */
-const MIX_CHECK = /\b(design|patch|presets?|sounds? like|effect chain|chain|mix ?check|check (my|the) mix|analy[sz]e|listen to|lufs|loudness|mud(dy)?|clash(es|ing)?|masking|balance|master(ing)?|how does (it|this|the mix|my mix) sound)\b/i;
+const MIX_CHECK = /\b(vocals?|recording|take|design|patch|presets?|sounds? like|effect chain|chain|mix ?check|check (my|the) mix|analy[sz]e|listen to|lufs|loudness|mud(dy)?|clash(es|ing)?|masking|balance|master(ing)?|how does (it|this|the mix|my mix) sound)\b/i;
 
 /**
  * The model that answers. An Auto choice picks a light, quick model for
@@ -75,8 +76,9 @@ How to work:
 - Designing sounds: for a described sound ("a warm 80s pluck", "a dark wobbly bass"), call design_synth once with every setting (and effects if the sound needs them), on the focused synth channel, or as a new channel (new_channel true, named after the sound) when the focus isn't a synth or the user wants a new sound. set_effect_chain builds a whole chain at once ("a lo-fi chain on the keys"). Use save_preset only when the user asks to save or keep it as a preset, then say it is in My presets in the browser. Afterwards describe the sound in one line and invite the user to play a few notes to hear it.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
 - Hearing the mix: analyze_mix renders the song or pattern on the user's PC and measures it (loudness, peaks, balance, stereo, each part and which parts clash). Call it first when the user asks how the mix sounds, asks for a mix check, or asks for help with loudness, mud, harshness, clashing parts or balance; skip it for a simple tweak of one sound ("brighter", "more reverb"). Base your advice on its numbers: quote the main ones in plain words (for example "-19 LUFS, quieter than streaming level") and fix the biggest problems first, using the parts' targets. After mix changes made because of it, you may call it once more to check the result, then report before and after. It measures, it doesn't truly hear: taste, the performance and the song itself are still for the user's ears.
+- Recorded vocals (and other recordings on a track's audio channel): call analyze_vocal on that channel first, then build the chain with vocal_chain in your next reply, choosing the style that fits the song (the tempo, key and parts say a lot: trap or drill suits rap or bright_pop, slow R&B suits rnb_airy, an acoustic song suits clean or warm) and using its suggested high_pass_hz, comp_threshold_db, compression, de_ess and mud_cut_db. Then say what the recording measured in plain words (noise, sibilance, how even it is) and what the chain does. Recording problems that EQ can't fix (distortion from clipping, loud room noise) are worth saying honestly, with how to record better next time. To balance the vocal against the beat, use analyze_mix and the channel's fader.
 - Without analyze_mix you reason from the settings only. Be honest about that when it matters.
-- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting. The one exception is analyze_mix: call it alone first, then make your changes in the next reply once you have its numbers.
+- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting. The exceptions are analyze_mix and analyze_vocal: call them alone first, then make your changes in the next reply once you have its numbers.
 - If a request is unclear, make your best reasonable change and say what you assumed, rather than asking first. The user can undo everything you did in one step.
 - After making changes, reply in plain language in 1 to 4 short sentences: what you changed (with the key numbers) and why. No headings, no tables. If you only answer a question, keep it just as short.`;
 
@@ -248,8 +250,8 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       let failed = false;
       for (const call of calls) {
         let out: ToolOutcome = { text: '', isError: false };
-        if (call.name === LISTEN_TOOL) {
-          out = await listen(call.input);
+        if (call.name === LISTEN_TOOL || call.name === VOCAL_LISTEN_TOOL) {
+          out = call.name === LISTEN_TOOL ? await listen(call.input) : await listenVocal(call.input);
           if (stopped) throw new Error('Stopped.');
           if (out.isError) failed = true;
           results.push({ type: 'tool_result', tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
@@ -265,7 +267,7 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       // The model already explained its changes and they all worked: skip the extra round trip
       // that would only confirm them. The results go along with the next question.
       // Measurements are for the model to read, so a reply that asked for them always continues.
-      if (said && !failed && !calls.some((c) => c.name === LISTEN_TOOL)) break;
+      if (said && !failed && !calls.some((c) => c.name === LISTEN_TOOL || c.name === VOCAL_LISTEN_TOOL)) break;
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -278,6 +280,25 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
   set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, activity: null, items, pending: changed ? { key, count: changes.length } : null });
+}
+
+/** Measure the recordings on an audio channel for the AI (vocals.ts). Changes nothing. */
+async function listenVocal(raw: unknown): Promise<ToolOutcome> {
+  const target = String((raw as { target?: unknown } | null)?.target ?? '');
+  const p = history.get();
+  const ch = p.channels.find((c) => c.id === target);
+  if (ch?.kind !== 'audio') return { text: `"${target}" is not an audio channel.`, isError: true };
+  const k = kit;
+  if (!k) return { text: 'The sounds are still loading; try again in a moment.', isError: true };
+  set({ activity: 'Listening to the recording…' });
+  try {
+    await new Promise((r) => setTimeout(r, 0));
+    const audio = channelAudio(p, target, (id) => k.sounds.get(id)?.buffer);
+    if (!audio) return { text: `Nothing is recorded on ${ch.name} yet (or its samples are missing).`, isError: true };
+    return { text: JSON.stringify({ channel: ch.name, clips: audio.clips, ...measureVocal(audio.data, audio.sampleRate) }), isError: false };
+  } finally {
+    set({ activity: null });
+  }
 }
 
 /** Render and measure the mix for the AI (listen.ts). Changes nothing. */
