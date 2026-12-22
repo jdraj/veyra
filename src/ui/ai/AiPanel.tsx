@@ -4,7 +4,7 @@ import { Glyph } from '../components/icons';
 import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
-import { AI_MODELS, aiAvailable, aiStore, askAi, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+import { AI_MODELS, aiAvailable, aiStore, askAi, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
 
 /** v2: everyone starts on Auto once, the quickest choice (stage 1 of the AI roadmap). */
@@ -116,7 +116,7 @@ export function AiPanel() {
               ))}
               {ai.busy && (
                 <div className={`ai-msg assistant working${ai.draft ? ' streaming' : ''}`} data-testid="ai-working">
-                  {ai.draft ? <span data-testid="ai-draft">{ai.draft}</span> : 'Working on it...'}
+                  {ai.activity ? <span className="ai-activity" data-testid="ai-activity">{ai.activity}</span> : ai.draft ? <span data-testid="ai-draft">{ai.draft}</span> : 'Working on it...'}
                   <div className="ai-timer" data-testid="ai-timer">{ai.answering ?? ''} · {elapsed}s{ai.step > 1 ? `, step ${ai.step}` : ''}</div>
                   {elapsed >= 15 && !ai.draft && <div className="ai-slow">{providerOf(model) === 'gemini' ? 'Gemini is slow right now (busy servers are common on the free tier).' : 'This is taking longer than usual.'} You can Stop and try a quick fix below, or a lighter model in AI settings.</div>}
                   {!!ai.live?.length && <ul className="ai-changes">{ai.live.map((c) => <li key={c}>{c}</li>)}</ul>}
@@ -131,6 +131,8 @@ export function AiPanel() {
               </div>
             )}
             <div className="ai-quick" role="group" aria-label="Quick fixes (instant, no AI needed)" data-testid="ai-quick">
+              <button className="chip accent" disabled={ai.busy || !ready} onClick={() => void askAi(MIX_CHECK_PROMPT, null, model, { fast })} data-testid="ai-mix-check"
+                title="Check mix: Veyra renders and measures the whole mix on this PC (loudness, balance, clashing parts) and the AI fixes the biggest problems. Only the numbers are sent, never the audio.">Check mix</button>
               {QUICK_FIXES.filter((f) => (focus !== null ? !SONG_ONLY.includes(f.id) : SONG_FIXES.includes(f.id))).map((f) => (
                 <button key={f.id} className="chip" disabled={ai.busy} onClick={() => quickFix(f.id, focus)} title={`${f.label}: instant, done by Veyra itself without the AI`}>{f.label}</button>
               ))}

@@ -398,3 +398,12 @@ as for pattern clips.
 - **Placing over a clip on the same track** trims the earlier clip or replaces one that starts inside, so two clips never play on top of each other on one track. Without a track number the first free track is used.
 - **clear_timeline never removes samples** placed on the timeline; those are the user's recordings and imports.
 
+
+## 43. AI stage 4: hearing the mix
+
+- **Measure locally, send numbers.** The mix is rendered offline with the same engine as export and measured in the renderer (src/engine/analysis/meter.ts, plain math, unit tested). Only the measurements go to the model. Sending audio to a model was ruled out in the roadmap (privacy, cost, and today's models judge mixes poorly from audio).
+- **Loudness follows ITU-R BS.1770 / EBU R128** (K-weighting with libebur128's coefficient formula, 400 ms blocks, absolute and relative gates), so the LUFS figure matches what streaming services and other meters report. True peak is estimated at 4x around the loudest samples only, to stay fast on long songs.
+- **Clashes come from parts rendered alone**, not from guessing: each audible channel, drum sound and the timeline samples are rendered solo over the busiest 8 bars (22.05 kHz is enough for bands up to 3 kHz+), split into four bands in 50 ms frames, and a pair clashes when both carry a real share of their energy in a band, are within 9 dB there, and at least half of the quieter one's energy sits under the other at the same moments. Up to 12 parts, so a check stays a few seconds.
+- **Findings are conservative.** Flags fire only for clear problems (very quiet or very loud, peaks over -1 dBTP, little crest, out-of-phase or wide lows, extreme band shares). Band shares are given as numbers for the model to judge, because there is no single correct balance across styles.
+- **A reply that asks to listen always continues.** The early finish from stage 1 would otherwise end the reply before the model saw the numbers.
+- **Master level and limiter became AI controls** (set_mixer target "master"), since loudness findings often need them.

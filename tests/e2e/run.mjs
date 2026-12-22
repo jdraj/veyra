@@ -3,7 +3,7 @@
 // and saving. Run `npm run build:web` first. Screenshots go to test-results/.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 mkdirSync('test-results', { recursive: true });
@@ -1290,6 +1290,45 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   await page.getByTestId('ai-undo').click();
   assert.deepEqual(await page.evaluate(() => window.__veyra.history.get().markers), []);
   await page.evaluate(() => window.__veyra.setSession({ playMode: 'pattern' }));
+
+  // Check mix: the AI asks Veyra to listen (render + measure on this PC), reads the numbers, then fixes.
+  await page.evaluate(() => {
+    window.__veyra.history.apply('beat', (p) => {
+      const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+      pat.rows[0] = pat.rows[0].map((_, i) => (i % 4 === 0 ? 110 : 0));
+      pat.rows[2] = pat.rows[2].map((_, i) => (i % 2 === 1 ? 90 : 0));
+    });
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      if (window.__aiRequests.length === 1) {
+        return { ok: true, message: { content: [
+          { type: 'text', text: 'Let me listen first.' },
+          { type: 'tool_use', id: 'm1', name: 'analyze_mix', input: { what: 'pattern' } },
+        ], stop_reason: 'tool_use', usage: { input_tokens: 2000, output_tokens: 30 } } };
+      }
+      return { ok: true, message: { content: [
+        { type: 'text', text: 'It measured quiet, so I raised the drums 3 dB.' },
+        { type: 'tool_use', id: 'm2', name: 'set_mixer', input: { target: 'drums', volume_db: 3 } },
+      ], stop_reason: 'tool_use', usage: { input_tokens: 3000, output_tokens: 40 } } };
+    });
+  });
+  await page.getByTestId('ai-mix-check').click();
+  await page.getByTestId('ai-pending').waitFor({ timeout: 60000 });
+  const listened = await page.evaluate(() => {
+    const res = window.__aiRequests[1].messages.at(-1).content.find((b) => b.type === 'tool_result');
+    return { count: window.__aiRequests.length, ask: window.__aiRequests[0].messages.at(-1).content.at(-1).text, result: JSON.parse(res.content) };
+  });
+  writeFileSync('test-results/mix-report.json', JSON.stringify(listened.result, null, 2));
+  assert.equal(listened.count, 2, 'the reply that asked to listen continues with the numbers');
+  assert.match(listened.ask, /Check my mix/);
+  assert.ok(listened.result.master.loudness_lufs > -70 && listened.result.master.loudness_lufs < 0, `loudness ${listened.result.master.loudness_lufs}`);
+  assert.ok(listened.result.master.true_peak_db <= 0.5);
+  const heard = listened.result.parts.map((x) => x.target);
+  assert.ok(heard.includes('drums:0') && heard.includes('drums:2'), `parts ${JSON.stringify(heard)}`);
+  assert.match(await page.locator('.ai-msg.assistant').last().innerText(), /raised the drums/);
+  await page.getByTestId('ai-undo').click();
+  await page.evaluate(() => window.__veyra.history.undo());
   await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
 });

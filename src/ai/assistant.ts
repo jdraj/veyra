@@ -3,6 +3,8 @@ import { activeKey, history, kit, session, toast } from '../ui/state';
 import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
+import { analyzeMix, LISTEN_TOOL, type Renderer } from './listen';
+import { renderOffline } from '../engine/render/offline';
 import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
 import { setWritingContext } from './writing';
 
@@ -41,14 +43,17 @@ export const modelName = (model: AiModel) => AI_MODELS.find((m) => m.id === mode
 
 /** Asking for music to be written (rather than a change to the sound). */
 const WRITING = /\b(beats?|groove|rhythm|drum (pattern|part|loop)|melod(y|ies|ic)|chords?|progression|bass ?lines?|riffs?|hooks?|arp(eggio)?s?|fills?|variations?|compose|write|program|notes?|patterns?|loops?|parts?|songs?|tracks?|verse|chorus|intro|outro)\b/i;
+/** Asking for a mix check: the stronger model reads the measurements better. */
+const MIX_CHECK = /\b(mix ?check|check (my|the) mix|analy[sz]e|listen to|lufs|loudness|mud(dy)?|clash(es|ing)?|masking|balance|master(ing)?|how does (it|this|the mix|my mix) sound)\b/i;
 
 /**
  * The model that answers. An Auto choice picks a light, quick model for
  * changes to the sound and a stronger one for writing music.
  */
 export function resolveModel(model: AiModel, text: string): AiModel {
-  if (model === 'auto-gemini') return WRITING.test(text) ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
-  if (model === 'auto-claude') return WRITING.test(text) ? 'claude-sonnet-5-5' : 'claude-haiku-5-5';
+  const heavy = WRITING.test(text) || MIX_CHECK.test(text);
+  if (model === 'auto-gemini') return heavy ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
+  if (model === 'auto-claude') return heavy ? 'claude-sonnet-5-5' : 'claude-haiku-5-5';
   return model;
 }
 
@@ -68,8 +73,9 @@ How to work:
 - To change existing music use edit_notes (transpose, shift, velocity, length, delete) rather than rewriting it. "These notes" or "this melody" means the notes in selected_notes_by_target when there are any. For a variation, copy the pattern first (set_pattern duplicate: true) and change the copy. For a fill, write just the last steps with set_drum_steps from_step. humanize makes a programmed part feel played. Use set_drum_sound to bring in a sound the style needs (shaker, rim, tambourine) on an empty row.
 - Arranging the song (only when asked): build it from patterns with place_pattern, bars counted from 1. Name the sections with set_section. Parts that play together can be separate patterns on separate tracks. For a drop or breakdown, copy the pattern with set_pattern (duplicate: true, clear_parts: ["drums"]) and place the copy there; for a build-up, a copy with a busier fill. Keep the user's existing clips unless they asked to redo the arrangement (then clear_timeline first). Typical pop and hip hop sections are 4 or 8 bars. Afterwards say the structure in one line (for example "Intro 4, Verse 8, Chorus 8...") and remind the user to switch to Song mode to hear it.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
-- You cannot hear the audio. You reason from the settings. Be honest about that when it matters, and ask the user to listen and tell you how it sounds.
-- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting.
+- Hearing the mix: analyze_mix renders the song or pattern on the user's PC and measures it (loudness, peaks, balance, stereo, each part and which parts clash). Call it first when the user asks how the mix sounds, asks for a mix check, or asks for help with loudness, mud, harshness, clashing parts or balance; skip it for a simple tweak of one sound ("brighter", "more reverb"). Base your advice on its numbers: quote the main ones in plain words (for example "-19 LUFS, quieter than streaming level") and fix the biggest problems first, using the parts' targets. After mix changes made because of it, you may call it once more to check the result, then report before and after. It measures, it doesn't truly hear: taste, the performance and the song itself are still for the user's ears.
+- Without analyze_mix you reason from the settings only. Be honest about that when it matters.
+- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting. The one exception is analyze_mix: call it alone first, then make your changes in the next reply once you have its numbers.
 - If a request is unclear, make your best reasonable change and say what you assumed, rather than asking first. The user can undo everything you did in one step.
 - After making changes, reply in plain language in 1 to 4 short sentences: what you changed (with the key numbers) and why. No headings, no tables. If you only answer a question, keep it just as short.`;
 
@@ -97,9 +103,11 @@ export interface AiState {
   draft: string;
   /** The model answering right now. */
   answering: string | null;
+  /** Something Veyra is doing for the AI right now, like listening to the mix. */
+  activity: string | null;
 }
 
-let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null, startedAt: null, step: 0, draft: '', answering: null };
+let state: AiState = { items: [], busy: false, cost: 0, live: null, pending: null, startedAt: null, step: 0, draft: '', answering: null, activity: null };
 let conversation: Msg[] = [];
 /** Which company's model the conversation so far was with. Switching starts its memory afresh (the chat on screen stays). */
 let conversationProvider: string | null = null;
@@ -177,6 +185,9 @@ export function quickFix(id: QuickFixId, focus: string | null, said?: string, am
 }
 
 /** Ask the assistant something. `focus` is a target id, or null for the whole song. */
+/** What the Check mix button asks. */
+export const MIX_CHECK_PROMPT = 'Check my mix: listen to it and fix the biggest problems.';
+
 export async function askAi(text: string, focus: string | null, chosen: AiModel, opts: { fast?: boolean } = {}): Promise<void> {
   const q = text.trim();
   if (!q || state.busy) return;
@@ -236,6 +247,13 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       let failed = false;
       for (const call of calls) {
         let out: ToolOutcome = { text: '', isError: false };
+        if (call.name === LISTEN_TOOL) {
+          out = await listen(call.input);
+          if (stopped) throw new Error('Stopped.');
+          if (out.isError) failed = true;
+          results.push({ type: 'tool_result', tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
+          continue;
+        }
         history.apply('AI: changes', (d) => { out = runTool(d, call.name, call.input, soundName, nameOf); }, { mergeKey: key, mergeAlways: true });
         if (out.change && !changes.includes(out.change)) changes.push(out.change);
         if (out.isError) failed = true;
@@ -245,7 +263,8 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       set({ live: [...changes] });
       // The model already explained its changes and they all worked: skip the extra round trip
       // that would only confirm them. The results go along with the next question.
-      if (said && !failed) break;
+      // Measurements are for the model to read, so a reply that asked for them always continues.
+      if (said && !failed && !calls.some((c) => c.name === LISTEN_TOOL)) break;
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -257,7 +276,27 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
   if (error) items.push({ role: 'error', text: error });
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
-  set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, items, pending: changed ? { key, count: changes.length } : null });
+  set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, activity: null, items, pending: changed ? { key, count: changes.length } : null });
+}
+
+/** Render and measure the mix for the AI (listen.ts). Changes nothing. */
+async function listen(raw: unknown): Promise<ToolOutcome> {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as { what?: unknown; parts?: unknown };
+  const what = input.what === 'song' || input.what === 'pattern' ? input.what : session.playMode === 'song' ? 'song' : 'pattern';
+  const k = kit;
+  if (!k) return { text: 'The sounds are still loading; try again in a moment.', isError: true };
+  const render: Renderer = async (p, o) => {
+    const buf = await renderOffline(p, { ...o, kit: k });
+    return Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+  };
+  try {
+    const report = await analyzeMix(history.get(), render, soundName, { what, parts: input.parts !== false }, (s) => set({ activity: s || null }));
+    return { text: JSON.stringify(report), isError: false };
+  } catch (e) {
+    return { text: e instanceof Error ? e.message : String(e), isError: true };
+  } finally {
+    set({ activity: null });
+  }
 }
 
 function hasOpenToolCall(): boolean {
