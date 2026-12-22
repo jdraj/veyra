@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { INSTRUMENTS, MORE_BEATS, STARTER_BEATS } from '../../packs/builtin';
 import { STARTER_SETS } from '../../packs/sets';
+import { allPlaying } from '../../project/audible';
 import { addBeatSet, clearPattern, duplicatePattern, newPattern, setPlayMode, setRecording } from '../actions';
-import { addChannel, addInstrument, addStarterSet, openPianoRoll } from '../channels';
+import { addChannel, addInstrument, addStarterSet, openPianoRoll, toggleMuteAll } from '../channels';
 import { Glyph } from '../components/icons';
 import { bridge } from '../platform';
 import { engine, history, newProject, openProject, saveProject, session, setSession, update } from '../state';
@@ -26,6 +27,7 @@ function commands(): Command[] {
     { label: 'Metronome on / off', group: 'Transport', keys: 'M', run: () => setSession({ metronome: !s.metronome }) },
     { label: 'Pattern mode (loop this pattern)', group: 'Transport', run: () => setPlayMode('pattern') },
     { label: 'Song mode (play the timeline)', group: 'Transport', run: () => setPlayMode('song') },
+    { label: allPlaying(history.get()) ? 'Mute all channels' : 'Play all channels (clear mutes and solos)', group: 'Mute and solo', run: toggleMuteAll },
     { label: 'New project', group: 'File', keys: 'Ctrl+N', run: () => void newProject() },
     { label: 'Open project...', group: 'File', keys: 'Ctrl+O', run: () => void openProject() },
     { label: 'Save', group: 'File', keys: 'Ctrl+S', run: () => void saveProject(false) },

@@ -1,3 +1,4 @@
+import { anySolo, channelAudible, padAudible } from '../project/audible';
 import { ChannelStrip } from './mixer/channel';
 import { DelayBus, MasterBus, ReverbBus } from './mixer/effects';
 import { InsertChain } from './mixer/inserts';
@@ -58,6 +59,8 @@ export class Engine {
   private readonly strips = new Map<string, ChannelStrip>();
   private readonly drums: DrumSampler;
   private readonly padChains: InsertChain[] = [];
+  /** One gain per drum sound, after its effects, to mute and solo it on its own. */
+  private readonly padGates: GainNode[] = [];
   private readonly instruments = new Map<string, Instrument>();
   private readonly sends: { reverb: AudioNode; delay: AudioNode };
   /** Which channel your keyboard plays: an instrument channel id or `drums:<pad>`. */
@@ -95,6 +98,12 @@ export class Engine {
     this.sends = { reverb: this.reverb.input, delay: this.delay.input };
     this.strips.set('drums', new ChannelStrip(ctx, this.master.input, this.sends));
     this.drums = new DrumSampler(ctx, this.strips.get('drums')!.input);
+    this.drums.pads.forEach((_, i) => {
+      const gate = ctx.createGain();
+      gate.gain.value = padAudible(project, i) ? 1 : 0;
+      gate.connect(this.strips.get('drums')!.input);
+      this.padGates[i] = this.drums.padOutputs[i] = gate;
+    });
 
     // The click goes straight to the speakers: never into the mix or an export.
     this.clickOut = ctx.createGain();
@@ -108,6 +117,7 @@ export class Engine {
     this.metronome = new MetronomeSource(() => this.project.timeSignature);
     this.patterns = new PatternSource(() => this.project);
     this.audioOut = ctx.createGain();
+    this.audioOut.gain.value = anySolo(project) ? 0 : 1;
     this.audioOut.connect(this.master.input);
     this.audioClips = new AudioClipSource(() => this.project, () => this.patterns.mode);
     const sources: EventSource[] = [this.metronome, this.patterns, this.audioClips, this.midiClock];
@@ -130,14 +140,15 @@ export class Engine {
     this.masterBus.setLimiter(p.master.limiter);
     this.reverb.setDecay(p.fx.reverb.decay);
     this.delay.set(delayTicks(p.fx.delay.division) * secondsPerTick(p.tempo), p.fx.delay.feedback, p.fx.delay.tone);
-    const anySolo = p.channels.some((c) => c.solo);
+    // Samples without a channel can't be soloed, so a solo silences them like everything else.
+    this.audioOut.gain.setTargetAtTime(anySolo(p) ? 0 : 1, this.ctx.currentTime, 0.01);
     this.syncChannels(p.channels);
     for (const ch of p.channels) {
       const strip = this.strips.get(ch.id);
       if (!strip) continue;
       strip.setGain(faderToGain(ch.volume));
       strip.setPan(ch.pan);
-      strip.setAudible(!ch.mute && (!anySolo || ch.solo));
+      strip.setAudible(channelAudible(p, ch));
       strip.setEq(ch.eq);
       strip.setComp(ch.comp);
       strip.setSends(ch.sends.reverb, ch.sends.delay);
@@ -145,10 +156,12 @@ export class Engine {
       if (ch.kind === 'drums') {
         ch.pads.forEach((pad, i) => {
           const s = this.kit.sounds.get(pad.soundId);
-          this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId], pitch: pad.pitch ?? 0, env: pad.env, eq: pad.eq };
+          const audible = padAudible(p, i);
+          this.padGates[i].gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.01);
+          this.drums.pads[i] = { buffer: s?.buffer ?? null, gain: pad.gain, chokeGroup: CHOKE_GROUPS[pad.soundId], pitch: pad.pitch ?? 0, env: pad.env, eq: pad.eq, silent: !audible };
           // A sound with its own effects gets its own chain, made the first time it needs one.
           if (pad.effects?.length || this.padChains[i]) {
-            const chain = this.padChains[i] ??= this.newPadChain(i, strip.input);
+            const chain = this.padChains[i] ??= this.newPadChain(i, this.padGates[i]);
             chain.set(pad.effects ?? [], secondsPerTick(p.tempo) * PPQ);
           }
         });

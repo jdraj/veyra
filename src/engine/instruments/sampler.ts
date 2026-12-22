@@ -17,6 +17,8 @@ export interface PadSettings {
   eq?: EqSettings;
   /** Pads in the same choke group cut each other off (closed hat stops open hat). */
   chokeGroup?: number;
+  /** Muted, or not soloed: it doesn't cut off other pads either. */
+  silent?: boolean;
 }
 
 interface Voice { src: AudioBufferSourceNode; amp: GainNode; pad: number; end: number; pitched: boolean }
@@ -54,7 +56,7 @@ function padEq(ctx: BaseAudioContext, src: AudioNode, eq: EqSettings): AudioNode
 
 export class DrumSampler {
   pads: PadSettings[] = Array.from({ length: 16 }, () => ({ buffer: null, gain: 0.9 }));
-  /** Where each pad's hits go, when it has its own effects (otherwise the shared output). */
+  /** Where each pad's hits go: its mute gate, or its own effects in front of that (missing = the shared output). */
   padOutputs: (AudioNode | undefined)[] = [];
   private voices: Voice[] = [];
 
@@ -73,7 +75,7 @@ export class DrumSampler {
       }
     }
 
-    if (settings.chokeGroup !== undefined) {
+    if (settings.chokeGroup !== undefined && !settings.silent) {
       for (const v of this.voices) {
         if (v.pad !== pad && this.pads[v.pad]?.chokeGroup === settings.chokeGroup && v.end > t) {
           this.fade(v, t, 0.008);

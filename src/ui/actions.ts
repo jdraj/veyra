@@ -1,6 +1,7 @@
 import { fillSteps } from '../project/fill';
 import { allNotes, audioClipTicks, clipLength, type AudioClip, type Clip, createPattern, currentPattern, newId, padNoteKey, patternTicks, STEP_TICKS, STARTER_PAD_ORDER, type DrumChannel, type Note, type Pattern, type Project } from '../project/model';
 import { STEP_CHARS, type BeatSet } from '../packs/types';
+import { duplicatePad } from '../project/duplicate';
 import { quantizeNotes, quantizeRecorded } from '../project/recording';
 import { snapPitchToScale } from '../project/scales';
 import { secondsPerTick, ticksPerBar } from '../engine/transport/timing';
@@ -434,6 +435,9 @@ export function removePadFromRack(pad: number): void {
   update(`Remove ${name}`, (x) => {
     const dd = x.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
     dd.pads[pad].hidden = true;
+    // A solo left on a sound you can't see would silence everything else.
+    delete dd.pads[pad].mute;
+    delete dd.pads[pad].solo;
     for (const pt of x.patterns) {
       pt.rows[pad] = pt.rows[pad].map(() => 0);
       delete pt.notes[key];
@@ -447,6 +451,21 @@ export function removePadFromRack(pad: number): void {
     setSession({ selectedChannel: nextPad >= 0 ? padNoteKey(nextPad) : inst?.id ?? key });
   }
   toast(`Removed ${name} from the rack. Ctrl+Z brings it back.`);
+}
+
+/** Copy a drum sound, with its settings, steps and notes, to a free drum slot. */
+export function duplicateDrumSound(pad: number): void {
+  const p0 = history.get();
+  const d = p0.channels.find((c): c is DrumChannel => c.kind === 'drums');
+  const to = duplicatePad(structuredClone(p0), pad);
+  if (!d || to === null) {
+    toast('All 16 drum sounds are in use (one per MPK pad). Remove one from the rack to make room for a copy.', 'error');
+    return;
+  }
+  const name = kit?.sounds.get(d.pads[pad].soundId)?.name ?? `Sound ${pad + 1}`;
+  update(`Duplicate ${name}`, (p) => { duplicatePad(p, pad); });
+  setSession({ selectedChannel: padNoteKey(to) });
+  toast(`Copied ${name} to drum row ${to + 1}, steps and all.`);
 }
 
 /** Put a drum sound back in the rack, optionally loading a sound onto it. Returns the pad, or null when all 16 are in use. */

@@ -1,4 +1,5 @@
 import { createPattern, defaultComp, defaultEq, isInstrument, MAX_CHANNELS, newId, padNoteKey, STARTER_PAD_ORDER, STEP_TICKS, type InstrumentChannel } from '../project/model';
+import { allPlaying, muteAll, playAll, toggleChannelSolo, togglePadMute, togglePadSolo } from '../project/audible';
 import { channelBaseName, channelId, createInstrumentChannel, swapChannelSound, uniqueName, type NewChannel } from '../project/newChannel';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
 import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset } from '../packs/types';
@@ -52,9 +53,21 @@ export function renameChannel(id: string, name: string): void {
 
 export function toggleChannel(id: string, key: 'mute' | 'solo'): void {
   update(`${key === 'mute' ? 'Mute' : 'Solo'} channel`, (p) => {
+    if (key === 'solo') { toggleChannelSolo(p, id); return; }
     const c = p.channels.find((x) => x.id === id);
-    if (c) c[key] = !c[key];
+    if (c) c.mute = !c.mute;
   });
+}
+
+/** Mute or solo one drum sound. */
+export function togglePad(pad: number, key: 'mute' | 'solo'): void {
+  update(`${key === 'mute' ? 'Mute' : 'Solo'} drum sound`, (p) => (key === 'solo' ? togglePadSolo : togglePadMute)(p, pad));
+}
+
+/** Mute the whole rack, or, when anything is muted or soloed, bring everything back. */
+export function toggleMuteAll(): void {
+  if (allPlaying(history.get())) update('Mute all channels', muteAll);
+  else update('Play all channels', playAll);
 }
 
 /** Delete an instrument channel and its notes in every pattern. */

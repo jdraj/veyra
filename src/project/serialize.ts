@@ -154,6 +154,8 @@ export function parseProject(text: string): ParseResult {
       const fx = parseEffects(rp?.effects);
       if (fx.length) pad.effects = fx;
       if (rp?.hidden === true) pad.hidden = true;
+      if (rp?.mute === true) pad.mute = true;
+      if (rp?.solo === true) pad.solo = true;
       return pad;
     });
     p.channels.push({ ...drumsDef, ...common(rd, drumsDef), kitId: typeof rd.kitId === 'string' ? rd.kitId : drumsDef.kitId, pads });

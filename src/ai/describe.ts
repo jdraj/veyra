@@ -49,7 +49,7 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
         drum_sounds: c.pads.map((pd, i) => {
           const env = pd.env ?? PAD_ENV_DEFAULT;
           return {
-            target: padNoteKey(i), name: soundName(pd.soundId) ?? pd.soundId, level: r(pd.gain), ...(pd.hidden ? { hidden_from_rack: true } : {}),
+            target: padNoteKey(i), name: soundName(pd.soundId) ?? pd.soundId, level: r(pd.gain), ...(pd.hidden ? { hidden_from_rack: true } : {}), ...(pd.mute ? { mute: true } : {}), ...(pd.solo ? { solo: true } : {}),
             tuning_semitones: pd.pitch ?? 0,
             envelope: pd.env ? { enabled: true, attack_s: r(env.attack, 3), hold_s: r(env.hold, 3), decay_s: r(env.decay, 3) } : { enabled: false },
             ...(pd.eq ? { eq: eq(pd.eq) } : {}),

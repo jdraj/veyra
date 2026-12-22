@@ -1,5 +1,6 @@
 import { ticksPerBar } from '../engine/transport/timing';
-import { audioClipTicks, clipLength, currentPattern, isInstrument, laneAudible, padNoteKey, padOfKey, type Pattern, type Project } from './model';
+import { anySolo, channelAudible, padAudible } from './audible';
+import { audioClipTicks, clipLength, currentPattern, isInstrument, laneAudible, padNoteKey, padOfKey, trackOf, type Pattern, type Project } from './model';
 
 /**
  * Picking out one part of a project (an instrument channel, one drum sound, or
@@ -13,10 +14,6 @@ export interface Part {
   name: string;
 }
 
-function anySolo(p: Project): boolean {
-  return p.channels.some((c) => c.solo);
-}
-
 /** The patterns that play: the current one, or the ones placed on audible tracks of the song. */
 export function playingPatterns(p: Project, what: 'song' | 'pattern'): Pattern[] {
   if (what === 'pattern') return [currentPattern(p)];
@@ -27,21 +24,25 @@ export function playingPatterns(p: Project, what: 'song' | 'pattern'): Pattern[]
 /** The parts you can hear: audible channels and drum sounds that have something to play. */
 export function audibleParts(p: Project, what: 'song' | 'pattern', soundName: (id: string) => string | undefined): Part[] {
   const pats = playingPatterns(p, what);
-  const solo = anySolo(p);
   const out: Part[] = [];
   for (const c of p.channels) {
-    if (c.mute || (solo && !c.solo)) continue;
+    if (!channelAudible(p, c)) continue;
     if (isInstrument(c)) {
       if (pats.some((x) => (x.notes[c.id]?.length ?? 0) > 0)) out.push({ key: c.id, name: c.name });
     } else if (c.kind === 'drums') {
       c.pads.forEach((pad, i) => {
-        if (pad.gain <= 0) return;
+        if (pad.gain <= 0 || !padAudible(p, i)) return;
         const used = pats.some((x) => x.rows[i]?.some((v) => v > 0) || (x.notes[padNoteKey(i)]?.length ?? 0) > 0);
         if (used) out.push({ key: padNoteKey(i), name: soundName(pad.soundId) ?? `Drum ${i + 1}` });
       });
     }
   }
-  if (what === 'song' && p.audioClips.some((a) => laneAudible(p, a.lane))) out.push({ key: 'samples', name: 'Samples on the timeline' });
+  // Samples play through their track's channel, or straight into the master (silent while something is soloed).
+  const heard = (lane: number) => {
+    const ch = p.channels.find((c) => c.id === trackOf(p, lane).channel);
+    return laneAudible(p, lane) && (ch ? channelAudible(p, ch) : !anySolo(p));
+  };
+  if (what === 'song' && p.audioClips.some((a) => heard(a.lane))) out.push({ key: 'samples', name: 'Samples on the timeline' });
   return out;
 }
 
@@ -55,6 +56,7 @@ export function isolatePart(project: Project, key: string): Project {
   }
   p.audioClips = [];
   for (const c of p.channels) c.solo = pad !== null ? c.kind === 'drums' : c.id === key;
+  for (const c of p.channels) if (c.kind === 'drums') for (const x of c.pads) delete x.solo;
   if (pad !== null) {
     for (const pat of p.patterns) {
       pat.rows = pat.rows.map((row, i) => (i === pad ? row : row.map(() => 0)));
