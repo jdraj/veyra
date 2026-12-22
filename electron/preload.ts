@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('veyra', {
     removeKey: (provider: 'anthropic' | 'gemini' = 'anthropic') => ipcRenderer.invoke('ai:removeKey', provider),
     send: (req: unknown) => ipcRenderer.invoke('ai:send', req),
     cancel: () => ipcRenderer.invoke('ai:cancel'),
+    /** Pieces of the reply's text as they arrive. */
+    onDelta: (fn: (text: string) => void) => {
+      const h = (_e: unknown, t: string) => fn(t);
+      ipcRenderer.on('ai:delta', h);
+      return () => ipcRenderer.removeListener('ai:delta', h);
+    },
   },
   updates: {
     status: () => ipcRenderer.invoke('update:status'),

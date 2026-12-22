@@ -105,7 +105,9 @@ export function registerAi(): void {
   ipcMain.handle('ai:cancel', () => { current?.abort(); });
 
   /** One model reply. The window sends what to say; the key is added here. */
-  ipcMain.handle('ai:send', async (_e, req: AiRequest) => {
+  ipcMain.handle('ai:send', async (e, req: AiRequest) => {
+    // Text is passed to the window as it arrives, so a reply shows word by word.
+    const onText = (t: string) => { if (t && !e.sender.isDestroyed()) e.sender.send('ai:delta', t); };
     if (!req || (!MODELS.has(req.model) && !GEMINI_MODELS.has(req.model))) return { ok: false, error: 'Unknown model.' };
     const provider = providerOf(req.model);
     const key = await readKey(provider);
@@ -114,9 +116,9 @@ export function registerAi(): void {
     const ctrl = new AbortController();
     current = ctrl;
     try {
-      if (provider === 'gemini') return { ok: true, message: await geminiReply(key, req, ctrl.signal) };
+      if (provider === 'gemini') return { ok: true, message: await geminiReply(key, req, ctrl.signal, onText) };
       const fallback = FALLBACK_MODELS.has(req.model);
-      const message = await client(key).beta.messages.create({
+      const stream = client(key).beta.messages.stream({
         model: req.model,
         max_tokens: 16000,
         system: req.system,
@@ -130,6 +132,8 @@ export function registerAi(): void {
         cache_control: { type: 'ephemeral' },
         ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       }, { signal: ctrl.signal });
+      stream.on('text', (delta) => onText(delta));
+      const message = await stream.finalMessage();
       return { ok: true, message };
     } catch (e) {
       return { ok: false, error: provider === 'gemini' ? explainGemini(e) : explain(e) };
@@ -209,7 +213,7 @@ function toGeminiContents(messages: AiRequest['messages']): unknown[] {
 }
 
 /** One Gemini reply, shaped like a Claude message so the window's tool loop works the same. */
-async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
+async function geminiReply(key: string, req: AiRequest, signal: AbortSignal, onText: (t: string) => void) {
   const body = {
     systemInstruction: { parts: [{ text: req.system }] },
     contents: toGeminiContents(req.messages),
@@ -220,7 +224,7 @@ async function geminiReply(key: string, req: AiRequest, signal: AbortSignal) {
     // Gemini's newer models think hard before answering unless told otherwise, which is most of the wait.
     generationConfig: { maxOutputTokens: 8000, thinkingConfig: { thinkingLevel: req.fast === false ? 'MEDIUM' : 'LOW' } },
   };
-  const { json, model } = await geminiWithRetry(key, req.model, body, signal);
+  const { json, model } = await geminiWithRetry(key, req.model, body, signal, onText);
   const notice = model !== req.model ? `${GEMINI_NAMES[req.model] ?? req.model} was busy, so ${GEMINI_NAMES[model] ?? model} answered.` : undefined;
   const cand = json?.candidates?.[0];
   const raw = cand?.content ?? { role: 'model', parts: [] };
@@ -254,13 +258,17 @@ const GEMINI_FALLBACK: Record<string, string> = { 'gemini-pro-latest': 'gemini-f
 const BUSY_WAITS_MS = [1000, 2500];
 const isBusy = (e: unknown) => e instanceof GeminiError && (e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504);
 
-async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal): Promise<{ json: any; model: string }> {
+async function geminiWithRetry(key: string, first: string, body: unknown, signal: AbortSignal, onText: (t: string) => void): Promise<{ json: any; model: string }> {
   let model = first;
+  let sent = false;
+  const tell = (t: string) => { sent = true; onText(t); };
   for (;;) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return { json: await gemini(key, `models/${model}:generateContent`, body, signal), model };
+        return { json: await geminiStream(key, model, body, signal, tell), model };
       } catch (e) {
+        // Part of the answer is already on screen: asking again would repeat it.
+        if (sent) throw e;
         // An older model that doesn't take a thinking level: ask again without one.
         if (e instanceof GeminiError && e.status === 400 && /thinking/i.test(e.message) && (body as any).generationConfig?.thinkingConfig) {
           delete (body as any).generationConfig.thinkingConfig;
@@ -281,3 +289,76 @@ async function geminiWithRetry(key: string, first: string, body: unknown, signal
     }
   }
 }
+
+/**
+ * One Gemini reply, streamed (server-sent events), put back together into the
+ * same shape a plain request returns. Gives up if nothing arrives for a while.
+ */
+async function geminiStream(key: string, model: string, body: unknown, signal: AbortSignal, onText: (t: string) => void): Promise<any> {
+  const idle = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(Object.assign(new Error('Gemini took too long to answer.'), { name: 'TimeoutError' })), REQUEST_TIMEOUT_MS); };
+  poke();
+  try {
+    const res = await fetch(`${GEMINI_API}/models/${model}:streamGenerateContent?alt=sse`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.any([signal, idle.signal]),
+    });
+    if (!res.ok || !res.body) {
+      const json: any = await res.json().catch(() => ({}));
+      const err = Array.isArray(json) ? json[0]?.error : json?.error;
+      throw new GeminiError(res.status, err?.message ?? res.statusText);
+    }
+    const parts: any[] = [];
+    let finishReason: string | undefined;
+    let usageMetadata: unknown;
+    let promptFeedback: unknown;
+    const take = (chunk: any) => {
+      if (chunk?.error) throw new GeminiError(chunk.error.code ?? 500, chunk.error.message ?? 'Gemini error');
+      const cand = chunk?.candidates?.[0];
+      for (const part of cand?.content?.parts ?? []) {
+        const last = parts.at(-1);
+        // Text arrives in pieces: join pieces of the same kind into one part, keeping any signature.
+        if (typeof part.text === 'string' && last && typeof last.text === 'string' && !!last.thought === !!part.thought && !last.functionCall && !part.functionCall) {
+          last.text += part.text;
+          if (part.thoughtSignature) last.thoughtSignature = part.thoughtSignature;
+        } else {
+          parts.push({ ...part });
+        }
+        if (typeof part.text === 'string' && !part.thought) onText(part.text);
+      }
+      if (cand?.finishReason) finishReason = cand.finishReason;
+      if (chunk?.usageMetadata) usageMetadata = chunk.usageMetadata;
+      if (chunk?.promptFeedback) promptFeedback = chunk.promptFeedback;
+    };
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      poke();
+      buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let cut: number;
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const event = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const data = event.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+        if (data) take(JSON.parse(data));
+      }
+    }
+    const rest = buf.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+    if (rest) take(JSON.parse(rest));
+    const got = parts.length > 0 || !!finishReason;
+    return { candidates: got ? [{ content: { role: 'model', parts }, finishReason }] : [], usageMetadata, promptFeedback };
+  } catch (e) {
+    // A stall reads as the idle timer's own error, so it is retried like a busy server.
+    if (idle.signal.aborted && !signal.aborted) throw idle.signal.reason;
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

@@ -49,17 +49,41 @@ describe('AI quick fixes (instant, no AI)', () => {
     expect(p.master.volume).toBeLessThan(vol);
   });
 
-  it('recognises plain requests, and leaves anything else to the AI', () => {
-    expect(matchQuickFix('make it brighter', [])).toBe('brighter');
-    expect(matchQuickFix('Kick a bit punchier please!', ['Kick'])).toBe('punch');
-    expect(matchQuickFix('too muddy', [])).toBe('clean');
-    expect(matchQuickFix('make it less bright', [])).toBe('darker');
-    expect(matchQuickFix('more reverb', [])).toBe('space');
-    expect(matchQuickFix('turn it up', [])).toBe('louder');
+  it('recognises plain requests and how much, and leaves anything else to the AI', () => {
+    const id = (t: string, f: string[] = []) => matchQuickFix(t, f)?.id ?? null;
+    expect(matchQuickFix('make it brighter', [])).toEqual({ id: 'brighter', amount: 1 });
+    expect(matchQuickFix('Kick a bit punchier please!', ['Kick'])).toEqual({ id: 'punch', amount: 0.5 });
+    expect(matchQuickFix('a lot darker', [])).toEqual({ id: 'darker', amount: 2 });
+    expect(matchQuickFix('make it a little quieter', [])).toEqual({ id: 'quieter', amount: 0.5 });
+    expect(id('too muddy')).toBe('clean');
+    expect(id('make it less bright')).toBe('darker');
+    expect(id('more reverb')).toBe('space');
+    expect(id('turn it up')).toBe('louder');
+    expect(id('speed it up')).toBeNull();
+    expect(id('speed up')).toBe('faster');
+    expect(id('snappier')).toBe('tighter');
     // Another sound named, a question, or anything more: the AI handles it.
-    expect(matchQuickFix('make the snare brighter', ['Kick'])).toBeNull();
-    expect(matchQuickFix('why is it brighter than the pad?', [])).toBeNull();
-    expect(matchQuickFix('add a sidechain to the bass', [])).toBeNull();
-    expect(matchQuickFix('too dry', [])).toBeNull();
+    expect(id('make the snare brighter', ['Kick'])).toBeNull();
+    expect(id('why is it brighter than the pad?')).toBeNull();
+    expect(id('add a sidechain to the bass')).toBeNull();
+    expect(id('too dry')).toBeNull();
+    expect(id('faster attack')).toBeNull();
+  });
+
+  it('scales the move by the amount, and has tails and tempo', () => {
+    const p = createDefaultProject();
+    fix(p, 'brighter', 'drums:0');
+    runQuickFix(p, 'brighter', 'drums:0', names, (t) => t, 0.5);
+    expect(drums(p).pads[0].eq?.high).toBe(4.5);
+    runQuickFix(p, 'tighter', 'drums:0', names, (t) => t);
+    expect(drums(p).pads[0].env?.decay).toBeCloseTo(0.28, 3);
+    const c = instrument(p);
+    const before = c.kind === 'synth' ? c.synth.release : c.params.release;
+    fix(p, 'longer', c.id);
+    const now = p.channels.find((x) => x.id === c.id)!;
+    expect(now.kind === 'synth' ? now.synth.release : now.kind === 'sampled' ? now.params.release : 0).toBeGreaterThan(before);
+    const bpm = p.tempo;
+    runQuickFix(p, 'faster', 'drums:0', names, (t) => t, 2);
+    expect(p.tempo).toBe(bpm + 10);
   });
 });

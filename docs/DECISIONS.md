@@ -375,3 +375,10 @@ as for pattern clips.
 - **Context**: the project summary now includes the current pattern's drum rows and notes (up to 96 notes per part) and the play mode, so the AI can build on what is there and tell the user how to hear it in Song mode.
 - **Channel creation** moved to a pure helper (src/project/newChannel.ts) shared by the UI and the AI tools.
 
+## 40. AI stage 1: streaming and Auto
+
+- **Streaming**: the main process streams (Claude `beta.messages.stream`, Gemini `streamGenerateContent?alt=sse`) and passes text pieces to the window on `ai:delta`; the final message is assembled exactly as a plain reply was, so the tool loop and Gemini's thought signatures are unchanged. Streamed Gemini text pieces of the same kind are joined into one part, keeping any signature.
+- **Retries only before any text arrives**: once part of a reply is on screen, a retry would repeat it, so a later failure is reported instead. A stall of 40 s with no data counts as a timeout and falls back to the lighter Gemini model.
+- **Auto models** are resolved in the window per question by a keyword test for music writing (beat, melody, chords, pattern, write...). The stored model key moved to `veyra.aiModel.v2` so everyone starts on Auto once; any model can still be picked.
+- **Quick fix amounts**: "a bit", "slightly", "a little" halve the move; "a lot", "much", "way", "very" double it. The buttons always do one normal step.
+
