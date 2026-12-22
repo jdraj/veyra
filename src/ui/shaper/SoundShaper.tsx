@@ -8,6 +8,9 @@ import { EnvelopeGraph } from './EnvelopeGraph';
 import { EqGraph } from './EqGraph';
 import { EffectsRack } from './EffectsRack';
 import { fmtDb, fmtHz, fmtTime } from './graph';
+import { saveMyChain, saveMySynth } from '../myPresets';
+import { cleanChain, cleanName, userPresetId } from '../../packs/userPresets';
+import { history, toast } from '../state';
 
 /**
  * The Sound shaper: a floating window for the selected channel or drum
@@ -78,12 +81,56 @@ export function SoundShaper() {
             )}
             {s.shaperTab === 'eq' && pad !== null ? 'This drum sound\'s own EQ. The background shows the whole drum channel.' : ''}
           </span>
+          <SavePreset target={target} fxOwner={fxOwner} tab={s.shaperTab} />
         </div>
         {s.shaperTab === 'envelope' && <EnvelopePage target={target} />}
         {s.shaperTab === 'eq' && <EqPage target={target} />}
         {s.shaperTab === 'effects' && <EffectsRack owner={fxOwner} />}
       </div>
     </FloatWindow>
+  );
+}
+
+/**
+ * Save what you're shaping as your own preset (My presets in the browser): a
+ * synth channel's patch, or on the Effects page, the effect chain.
+ */
+function SavePreset({ target, fxOwner, tab }: { target: string; fxOwner: string; tab: string }) {
+  const project = useProject();
+  const [name, setName] = useState<string | null>(null);
+  const ch = findChannel(project, target);
+  const chain = tab === 'effects' ? effectsOf(project, fxOwner) : [];
+  const kind = chain.length ? 'chain' : ch?.kind === 'synth' && tab !== 'effects' ? 'synth' : null;
+  if (!kind) return null;
+  const save = () => {
+    const label = cleanName(name, '');
+    if (!label) return;
+    const p = history.get();
+    const c = findChannel(p, target);
+    if (kind === 'synth' && c?.kind === 'synth') {
+      saveMySynth({ id: userPresetId('synth'), name: label, category: 'Lead', params: { ...c.synth }, reverb: c.sends.reverb });
+    } else {
+      saveMyChain({ id: userPresetId('chain'), name: label, category: 'Character', effects: cleanChain(effectsOf(p, fxOwner).map((e) => ({ type: e.type, params: e.params }))) });
+    }
+    toast(`Saved ${label} to My presets`);
+    setName(null);
+  };
+  if (name === null) {
+    return (
+      <button className="btn small" data-testid="save-preset" onClick={() => setName(kind === 'synth' ? ch?.name ?? '' : '')}
+        title={kind === 'synth' ? 'Save this synth sound as your own preset (My presets in the browser), for every project' : 'Save this effect chain as your own preset (My presets in the browser), for every project'}>
+        {kind === 'synth' ? 'Save preset' : 'Save chain'}
+      </button>
+    );
+  }
+  return (
+    <span className="save-preset">
+      <input autoFocus value={name} maxLength={40} placeholder="Preset name" aria-label="Preset name" data-testid="save-preset-name"
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') save(); if (e.key === 'Escape') setName(null); }} />
+      <button className="btn small on" onClick={save} disabled={!name.trim()}>Save</button>
+      <button className="btn small" onClick={() => setName(null)}>Cancel</button>
+    </span>
   );
 }
 

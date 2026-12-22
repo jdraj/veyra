@@ -8,6 +8,8 @@ import { describeProject, type SoundName } from './describe';
 import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
 import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
 import { listenTools } from './listen';
+import { DesignError, DESIGN_TOOL_NAMES, designTools, runDesignTool } from './design';
+import { myPresets } from '../ui/myPresets';
 import { ARRANGE_TOOL_NAMES, ArrangeError, arrangeTools, runArrangeTool } from './arrange';
 
 /**
@@ -71,8 +73,8 @@ export function aiTools(): Tool[] {
     },
     {
       name: 'add_effect_preset',
-      description: `Add a ready-made chain from Veyra's effects pack: ${FX_PRESETS.map((x) => `${x.id} (${x.name}, ${x.category})`).join('; ')}.`,
-      input_schema: { type: 'object', additionalProperties: false, required: ['target', 'preset'], properties: { target: TARGET, preset: { type: 'string', enum: FX_PRESETS.map((x) => x.id) } } },
+      description: `Add a ready-made chain from Veyra's effects pack or the user's own saved chains: ${[...FX_PRESETS, ...myPresets().chains].map((x) => `${x.id} (${x.name}, ${x.category})`).join('; ')}.`,
+      input_schema: { type: 'object', additionalProperties: false, required: ['target', 'preset'], properties: { target: TARGET, preset: { type: 'string', enum: [...FX_PRESETS, ...myPresets().chains].map((x) => x.id) } } },
     },
     {
       name: 'change_effect',
@@ -128,6 +130,7 @@ export function aiTools(): Tool[] {
     },
     ...writingTools(),
     ...arrangeTools(),
+    ...designTools(),
     ...listenTools(),
   ];
 }
@@ -212,7 +215,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
       }
       case 'add_effect_preset': {
         targetKind(p, t);
-        const preset = FX_PRESETS.find((x) => x.id === input.preset);
+        const preset = [...FX_PRESETS, ...myPresets().chains].find((x) => x.id === input.preset);
         if (!preset) throw new ToolError('Unknown preset.');
         if (effectsOf(p, t).length + preset.effects.length > MAX_EFFECTS) throw new ToolError(`No room: at most ${MAX_EFFECTS} effects.`);
         editEffects(p, t, (fx) => [...fx, ...preset.effects.map((e) => createEffect(e.type, e.params))]);
@@ -301,6 +304,10 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
           const { text, change } = runArrangeTool(p, name, input);
           return { text, isError: false, change };
         }
+        if (DESIGN_TOOL_NAMES.has(name)) {
+          const { text, change } = runDesignTool(p, name, input, nameOf);
+          return { text, isError: false, change };
+        }
         if (WRITING_TOOL_NAMES.has(name)) {
           const { text, change } = runWritingTool(p, name, input, nameOf);
           return { text, isError: false, change };
@@ -308,7 +315,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         throw new ToolError(`Unknown tool ${name}.`);
     }
   } catch (e) {
-    if (e instanceof ToolError || e instanceof WritingError || e instanceof ArrangeError) return { text: e.message, isError: true };
+    if (e instanceof ToolError || e instanceof WritingError || e instanceof ArrangeError || e instanceof DesignError) return { text: e.message, isError: true };
     throw e;
   }
 }

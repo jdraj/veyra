@@ -44,6 +44,8 @@ export const Icon = {
   pattern: () => <svg {...P}><rect x="2" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><rect x="5.5" y="6" width="2.5" height="4" rx=".6" /><rect x="9" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><path d="M13.5 5.5v5M2 3h9.5l-1.5-1.3M2 13h11.5" /></svg>,
   song: () => <svg {...P}><path d="M2 2.5v11" /><rect x="4" y="3" width="5" height="2.6" rx=".7" fill="currentColor" stroke="none" /><rect x="7" y="6.7" width="6.5" height="2.6" rx=".7" /><rect x="4" y="10.4" width="8" height="2.6" rx=".7" fill="currentColor" stroke="none" /></svg>,
   help: () => <svg {...P}><circle cx="8" cy="8" r="6" /><path d="M6.3 6.2a1.8 1.8 0 0 1 3.4.6c0 1.2-1.7 1.4-1.7 2.6M8 11.5v.01" /></svg>,
+  key: () => <svg {...P}><circle cx="5" cy="8" r="2.8" /><path d="M7.8 8H14M12 8v2.3M10 8v1.6" /></svg>,
+  star: () => <svg {...P}><path d="M8 2.2l1.75 3.6 3.95.55-2.86 2.77.68 3.93L8 11.2l-3.52 1.85.68-3.93L2.3 6.35l3.95-.55z" /></svg>,
 };
 
 export type IconName = keyof typeof Icon;

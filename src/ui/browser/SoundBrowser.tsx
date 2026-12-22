@@ -14,6 +14,8 @@ import { FX_PRESETS, type FxPreset } from '../../packs/effects';
 import { EFFECT_SPECS } from '../../project/effects';
 import { addFxPreset } from '../shaping';
 import { openShaper } from '../shaper/SoundShaper';
+import { removeMyPreset, useMyPresets } from '../myPresets';
+import type { UserPresets } from '../../packs/userPresets';
 
 /** Put an effects pack chain on the selected channel (or just the selected drum sound) and show it in the Sound shaper. */
 function addFxToSelected(p: FxPreset): void {
@@ -81,7 +83,24 @@ function presetItems(presets: SynthPreset[], packName: string): Item[] {
   }));
 }
 
-function buildTree(library: UserSample[]): Group[] {
+function fxItem(p: FxPreset, extra: string): Item {
+  return {
+    key: `fx/${p.id}`, label: p.name, search: `${p.name} ${p.category} ${extra} effect fx chain ${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' ')}`,
+    title: `${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' + ')}. Click to put it on the selected channel or drum sound, or drag it onto a channel in the channel rack or mixer.`,
+    onClick: () => addFxToSelected(p),
+    action: { label: 'Add', run: () => addFxToSelected(p) },
+    drag: { kind: 'fx-preset', preset: p } as DragPayload,
+  };
+}
+
+function removeMenu(id: string, name: string) {
+  return (e: React.MouseEvent) => {
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, [{ label: 'Remove from My presets', action: () => removeMyPreset(id) }], name);
+  };
+}
+
+function buildTree(library: UserSample[], mine: UserPresets): Group[] {
   const all = kit ? [...kit.sounds.values()] : [];
   const starter = all.filter((s) => s.kitId === STARTER_KIT_ID).sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id));
   const essentials = all.filter((s) => s.kitId === ESSENTIALS_KIT_ID);
@@ -141,14 +160,22 @@ function buildTree(library: UserSample[]): Group[] {
       key: 'effects', label: 'Effects pack', icon: 'fx',
       children: [...new Set(FX_PRESETS.map((p) => p.category))].map((cat) => ({
         key: `effects/${cat}`, label: cat, icon: 'fx' as IconName,
-        items: FX_PRESETS.filter((p) => p.category === cat).map((p) => ({
-          key: `fx/${p.id}`, label: p.name, search: `${p.name} ${cat} effect fx ${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' ')}`,
-          title: `${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' + ')}. Click to put it on the selected channel or drum sound, or drag it onto a channel in the channel rack or mixer.`,
-          onClick: () => addFxToSelected(p),
-          action: { label: 'Add', run: () => addFxToSelected(p) },
-          drag: { kind: 'fx-preset', preset: p } as DragPayload,
-        })),
+        items: FX_PRESETS.filter((p) => p.category === cat).map((p) => fxItem(p, cat)),
       })),
+    },
+    {
+      key: 'my-presets', label: 'My presets', icon: 'star',
+      empty: 'Synth patches and effect chains you save show here, for every project. Ask the AI to "design a warm 80s pluck and save it", or use Save preset in the Sound shaper.',
+      children: [
+        {
+          key: 'my-presets/synths', label: 'Synths', icon: 'wave' as IconName,
+          items: presetItems(mine.synths, 'My presets').map((it, i) => ({ ...it, menu: removeMenu(mine.synths[i].id, mine.synths[i].name) })),
+        },
+        {
+          key: 'my-presets/chains', label: 'Effect chains', icon: 'fx' as IconName,
+          items: mine.chains.map((p) => ({ ...fxItem(p, 'my presets'), menu: removeMenu(p.id, p.name) })),
+        },
+      ].filter((g) => g.items.length),
     },
     {
       key: 'beats', label: 'Beat sets', icon: 'grid',
@@ -202,10 +229,11 @@ function countItems(g: Group): number {
 export function SoundBrowser() {
   useSession(); // re-render once the kit has loaded
   const library = useLibrary();
+  const mine = useMyPresets();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(loadOpen);
   const [dropping, setDropping] = useState(false);
-  const tree = useMemo(() => filterTree(buildTree(library), query.trim()), [query, kit, library]);
+  const tree = useMemo(() => filterTree(buildTree(library, mine), query.trim()), [query, kit, library, mine]);
   const searching = query.trim().length > 0;
 
   const toggle = (key: string) => {
@@ -236,7 +264,7 @@ export function SoundBrowser() {
         {isOpen && (
           <div className="tree-body">
             {g.tools && !searching && <div className="lib-tools">{g.tools}</div>}
-            {g.empty && !g.items?.length && !searching && <div className="hint" style={{ paddingLeft: 22 }}>{g.empty}</div>}
+            {g.empty && !g.items?.length && !g.children?.length && !searching && <div className="hint" style={{ paddingLeft: 22 }}>{g.empty}</div>}
             {g.children?.map((c) => renderGroup(c, depth + 1))}
             {g.items?.map((it) => (
               <div key={it.key} className="item" style={{ ['--pad' as string]: `${22 + depth * 12}px` }} title={it.title}
