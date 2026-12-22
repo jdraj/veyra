@@ -1,6 +1,9 @@
 import { faderToDb, findChannel, padOfKey, PAD_ENV_DEFAULT, currentPattern, notesOf, padNoteKey, type Channel, type Project } from '../project/model';
 import { EFFECT_SPECS, type Effect } from '../project/effects';
 import { notesSummary, rowString, writingContext } from './writing';
+import { arrangementSummary } from './arrange';
+import { patternTicks } from '../project/model';
+import { ticksPerBar } from '../engine/transport/timing';
 
 /**
  * What the AI assistant is told about the project: every channel and drum
@@ -79,7 +82,8 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
     master: { volume_db: db(p.master.volume), limiter: p.master.limiter },
     shared_effects: { reverb_decay_s: p.fx.reverb.decay, delay: p.fx.delay },
     current_pattern: currentPatternSummary(p),
-    other_patterns: p.patterns.filter((x) => x.id !== pat.id).map((x) => x.name),
+    other_patterns: p.patterns.filter((x) => x.id !== pat.id).map((x) => `${x.name} (${r(patternTicks(x) / ticksPerBar(p.timeSignature))} bars)`),
+    song_timeline: arrangementSummary(p, soundName),
     channels,
   };
 }

@@ -52,6 +52,7 @@ export function writingTools(): Tool[] {
       input_schema: {
         type: 'object', additionalProperties: false,
         properties: {
+          clear_parts: { type: 'array', items: { type: 'string' }, description: 'After any copy: empty these parts of the current pattern, by target ("drums" for every drum row, "drums:N", or an instrument channel). Use it to make a drop or breakdown version without, say, the drums.' },
           new_pattern: { type: 'boolean' }, duplicate: { type: 'boolean', description: 'Copy the current pattern (steps and notes) as a new pattern and work on the copy' }, name: { type: 'string' },
           steps: { type: 'number', enum: PATTERN_LENGTHS }, swing: { type: 'number', minimum: 50, maximum: 75 },
         },
@@ -197,6 +198,19 @@ export function runWritingTool(p: Project, name: string, input: Record<string, u
           pat.steps = steps;
           parts.push(`pattern length ${steps} steps`);
         }
+      }
+      if (Array.isArray(input.clear_parts)) {
+        const drums = p.channels.find((c) => c.kind === 'drums');
+        const cleared: string[] = [];
+        for (const raw of input.clear_parts) {
+          const t = String(raw);
+          const pad = padOfKey(t);
+          if (drums && t === drums.id) { pat.rows = pat.rows.map((row) => row.map(() => 0)); cleared.push('drums'); continue; }
+          if (pad !== null && pad >= 0 && pad < 16) { pat.rows[pad] = pat.rows[pad].map(() => 0); delete pat.notes[t]; cleared.push(nameOf(t)); continue; }
+          const c = findChannel(p, t) ?? p.channels.find((x) => x.name.toLowerCase() === t.trim().toLowerCase());
+          if (c && isInstrument(c)) { delete pat.notes[c.id]; cleared.push(c.name); }
+        }
+        if (cleared.length) parts.push(`without ${cleared.join(', ')}`);
       }
       if (typeof input.swing === 'number' && Number.isFinite(input.swing)) {
         pat.swing = Math.round(Math.min(75, Math.max(50, input.swing)));

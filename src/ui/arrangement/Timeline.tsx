@@ -448,6 +448,30 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     }
   }
 
+  // Named sections (Intro, Chorus...): a purple line down the grid and the name in the ruler.
+  for (let i = 0; i < p.markers.length; i++) {
+    const m = p.markers[i];
+    const mx = Math.round(x(m.start));
+    const next = p.markers[i + 1] ? x(p.markers[i + 1].start) : w;
+    if (next < 0 || mx > w) continue;
+    g.fillStyle = C.accent;
+    g.fillRect(mx, 0, 2, RULER_H);
+    g.fillStyle = 'rgba(139,92,246,0.35)';
+    g.fillRect(mx, TOP, 1, h - TOP);
+    const label = m.name;
+    const room = next - mx - 30;
+    if (room > 16) {
+      g.save();
+      g.beginPath();
+      g.rect(mx + 26, 0, room, RULER_H);
+      g.clip();
+      g.fillStyle = C.accent;
+      g.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      g.fillText(label, mx + 28, 11);
+      g.restore();
+    }
+  }
+
   // Loop strip.
   const lx = x(p.loop.start), lw = (p.loop.end - p.loop.start) * v.pxPerTick;
   g.fillStyle = p.loop.enabled ? C.accentDim : 'rgba(255,255,255,0.04)';

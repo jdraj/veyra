@@ -390,3 +390,11 @@ as for pattern clips.
 - **Drum sounds** offered to the AI are the loaded kits' sounds (not imported samples); the tool is left out when no kit is loaded. It prefers empty or hidden rows.
 - **Preview** is the existing Keep / Undo bar: changes are already audible before keeping, so no separate preview mode was added.
 
+## 42. AI stage 3: arranging
+
+- **Bars and tracks count from 1** in everything the AI sees and sends, matching the ruler and track names; ticks stay internal.
+- **Sections are a new project field** (format 9, `markers: {start, name}[]`), drawn on the ruler. Older files open with none.
+- **Drops and breakdowns are pattern copies without some parts** (set_pattern duplicate + clear_parts), not per-range channel mutes, because a clip plays a whole pattern and track mutes last the whole song. This matches how clips already work, so the user can see and edit each section's pattern.
+- **Placing over a clip on the same track** trims the earlier clip or replaces one that starts inside, so two clips never play on top of each other on one track. Without a track number the first free track is used.
+- **clear_timeline never removes samples** placed on the timeline; those are the user's recordings and imports.
+

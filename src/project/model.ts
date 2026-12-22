@@ -9,7 +9,7 @@ import type { Effect } from './effects';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 8;
+export const PROJECT_VERSION = 9;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -273,6 +273,13 @@ export function laneAudible(p: Project, lane: number): boolean {
   return !p.tracks.some((x) => x?.solo) || t.solo;
 }
 
+/** A named section of the song (version 9), shown on the timeline ruler: "Intro", "Chorus"... */
+export interface SectionMarker {
+  /** Where it starts, in ticks (on a bar line). */
+  start: number;
+  name: string;
+}
+
 /** The song's key. Only used to highlight (and optionally snap to) scale notes. */
 export interface KeySettings {
   root: number; // 0 = C .. 11 = B
@@ -297,6 +304,8 @@ export interface Project {
   /** Samples placed straight on the timeline (version 7). */
   audioClips: AudioClip[];
   tracks: TrackSettings[];
+  /** Named sections on the timeline (version 9). */
+  markers: SectionMarker[];
   key: KeySettings;
 }
 
@@ -367,6 +376,7 @@ export function createDefaultProject(): Project {
     clips: [],
     audioClips: [],
     tracks: Array.from({ length: TRACK_COUNT }, (_, i) => ({ name: `Track ${i + 1}`, mute: false, solo: false })),
+    markers: [],
     key: { root: 0, scale: 'minor', snapToScale: false },
   };
 }
