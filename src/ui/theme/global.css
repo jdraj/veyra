@@ -761,3 +761,11 @@ select option:disabled { color: var(--text-3); }
 .ms.arm.on.live { animation: arm-pulse 1s ease-in-out infinite; }
 @keyframes arm-pulse { 50% { background: rgba(255, 154, 61, 0.32); } }
 @media (prefers-reduced-motion: reduce) { .ms.arm.on.live { animation: none; } }
+.taste-list { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
+.taste-list li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+.taste-list b.kept { color: var(--accent-2); font-weight: 600; }
+.taste-list b.undone { color: var(--text-3); font-weight: 600; }
+.ai-lessons { margin-top: 8px; padding: 6px 8px; border-left: 2px solid var(--accent); background: var(--accent-dim); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ai-lessons-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-2); margin-bottom: 2px; }
+.ai-lessons ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text-2); }
+.ai-lessons li + li { margin-top: 3px; }

@@ -64,6 +64,10 @@ export function AudioPanel() {
           Veyra already moves takes earlier by the delay Windows reports. If your takes still sound late, raise this; if early, lower it.
         </div>
 
+        <div className="empty" style={{ marginTop: 10 }}>
+          After recording, open the AI assistant (F4) and press <b>Vocal chain</b>: it measures the take and sets up EQ, compression and effects that suit the song.
+        </div>
+
         {clip && (
           <>
             <div className="bank-label" style={{ marginTop: 14 }}>Selected sample</div>

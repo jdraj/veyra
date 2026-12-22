@@ -8,6 +8,8 @@ import { describeProject, type SoundName } from './describe';
 import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
 import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
 import { listenTools } from './listen';
+import { tasteTools } from './taste';
+import { runVocalTool, VocalError, VOCAL_TOOL_NAMES, vocalTools } from './vocals';
 import { DesignError, DESIGN_TOOL_NAMES, designTools, runDesignTool } from './design';
 import { myPresets } from '../ui/myPresets';
 import { ARRANGE_TOOL_NAMES, ArrangeError, arrangeTools, runArrangeTool } from './arrange';
@@ -132,6 +134,8 @@ export function aiTools(): Tool[] {
     ...arrangeTools(),
     ...designTools(),
     ...listenTools(),
+    ...vocalTools(),
+    ...tasteTools(),
   ];
 }
 
@@ -309,6 +313,10 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
           const { text, change } = runDesignTool(p, name, input, nameOf);
           return { text, isError: false, change };
         }
+        if (VOCAL_TOOL_NAMES.has(name)) {
+          const { text, change } = runVocalTool(p, name, input, nameOf);
+          return { text, isError: false, change };
+        }
         if (WRITING_TOOL_NAMES.has(name)) {
           const { text, change } = runWritingTool(p, name, input, nameOf);
           return { text, isError: false, change };
@@ -316,7 +324,7 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         throw new ToolError(`Unknown tool ${name}.`);
     }
   } catch (e) {
-    if (e instanceof ToolError || e instanceof WritingError || e instanceof ArrangeError || e instanceof DesignError) return { text: e.message, isError: true };
+    if (e instanceof ToolError || e instanceof WritingError || e instanceof ArrangeError || e instanceof DesignError || e instanceof VocalError) return { text: e.message, isError: true };
     throw e;
   }
 }

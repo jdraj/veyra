@@ -1488,7 +1488,7 @@ await check('command bar (Ctrl+K) finds and runs an action; hover tips show the 
   assert.ok(Math.abs((await dock()) - 300) <= 2, `reset to 300 (${await dock()})`);
 });
 
-await check('recording: arm a track, record the (fake) microphone, take lands on the track', async () => {
+await check('recording: arm a track, record the (fake) microphone, take lands on the track; AI builds a vocal chain', async () => {
   await page.evaluate(() => { window.__veyra.engine.stop(); window.__veyra.engine.setPosition(0); });
   await page.getByTestId('track-2-arm').click();
   await page.waitForFunction(() => window.__veyra.session.armedTrack === 1);
@@ -1521,8 +1521,91 @@ await check('recording: arm a track, record the (fake) microphone, take lands on
   const fade = await page.evaluate(() => window.__veyra.history.get().audioClips.at(-1).fadeIn);
   assert.ok(Math.abs(fade - 0.3) < 0.02, `fade ${fade}`);
   await page.screenshot({ path: 'test-results/audio-tab.png' });
+  // Stage 6: the AI measures the take and builds a vocal chain on the track's channel.
+  const chId = await page.evaluate(() => window.__veyra.history.get().tracks[1].channel);
+  await page.evaluate((id) => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      const usage = { input_tokens: 1000, output_tokens: 100 };
+      const n = window.__aiRequests.length;
+      if (n === 1) return { ok: true, message: { content: [{ type: 'tool_use', id: 'v1', name: 'analyze_vocal', input: { target: id } }], stop_reason: 'tool_use', usage } };
+      if (n === 2) return { ok: true, message: { content: [{ type: 'text', text: 'Clean take; added a clean vocal chain.' }, { type: 'tool_use', id: 'v2', name: 'vocal_chain', input: { target: id, style: 'clean', high_pass_hz: 95, comp_threshold_db: -20 } }], stop_reason: 'tool_use', usage } };
+      return { ok: true, message: { content: [{ type: 'text', text: 'Done.' }], stop_reason: 'end_turn', usage } };
+    });
+  }, chId);
+  if (!(await page.getByTestId('ai-window').isVisible())) await page.getByTestId('ai-button').click();
+  await page.getByTestId('ai-vocal-chain').click();
+  await page.getByTestId('ai-pending').waitFor();
+  const reqs = await page.evaluate(() => window.__aiRequests);
+  assert.match(reqs[0].messages.at(-1).content.at(-1).text, /vocal chain/i);
+  const measured = JSON.parse(reqs[1].messages.at(-1).content[0].content);
+  assert.ok(typeof measured.phrase_level_db === 'number' && measured.suggested, 'measurements went back to the AI');
+  const vch = await page.evaluate((id) => window.__veyra.history.get().channels.find((c) => c.id === id), chId);
+  assert.equal(vch.effects[0].type, 'filter');
+  assert.equal(vch.comp.threshold, -20);
+  await page.getByTestId('ai-keep').click();
+  await page.getByTestId('ai-button').click();
   await page.getByTestId('track-2-arm').click();
   assert.equal(await page.evaluate(() => window.__veyra.session.armedTrack), null);
+});
+
+await check('AI taste: Keep is remembered, notes can be added, and both go with the next request', async () => {
+  await page.getByTestId('ai-button').click();
+  await page.getByTestId('ai-window').waitFor();
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-taste').waitFor();
+  assert.match(await page.getByTestId('ai-taste-outcomes').textContent(), /Kept.*vocal chain/i);
+  await page.getByTestId('ai-taste-input').fill('I like dark, short reverbs');
+  await page.getByTestId('ai-taste-input').press('Enter');
+  assert.match(await page.getByTestId('ai-taste').textContent(), /dark, short reverbs/);
+  await page.screenshot({ path: 'test-results/ai-taste.png' });
+  await page.getByTestId('ai-taste-btn').click();
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [{ type: 'text', text: 'Sure.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } };
+    });
+  });
+  await page.getByTestId('ai-input').fill('what reverb would suit this?');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.waitForFunction(() => window.__aiRequests.length === 1);
+  const text = await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text);
+  assert.match(text, /<taste>[\s\S]*I like dark, short reverbs[\s\S]*kept[\s\S]*<\/taste>/);
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-taste-clear').click();
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-button').click();
+});
+
+await check('AI coach mode: quick fixes and AI replies come with short lessons', async () => {
+  await page.getByTestId('ai-button').click();
+  await page.getByTestId('ai-window').waitFor();
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [{ type: 'text', text: 'Try A minor: it shares every note with C major.\n\nCoach notes:\n- Relative minor: every major key has a minor key with the same notes, three semitones down.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } };
+    });
+  });
+  await page.getByTestId('ai-coach-btn').click();
+  assert.equal(await page.getByTestId('ai-coach-btn').getAttribute('aria-pressed'), 'true');
+  await page.getByTestId('ai-quick').getByRole('button', { name: 'Brighter' }).click();
+  await page.getByTestId('ai-lessons').last().waitFor();
+  assert.match(await page.getByTestId('ai-lessons').last().textContent(), /high-shelf/i);
+  await page.getByTestId('ai-keep').click();
+  await page.getByTestId('ai-input').fill('what key would sound sadder?');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.waitForFunction(() => window.__aiRequests.length === 1);
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /Coach mode is on/);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="ai-lessons"]').length >= 2);
+  const last = page.locator('.ai-msg.assistant').last();
+  assert.match(await last.textContent(), /Relative minor/);
+  assert.doesNotMatch(await last.textContent(), /Coach notes:/);
+  await page.screenshot({ path: 'test-results/ai-coach.png' });
+  await page.getByTestId('ai-coach-btn').click();
+  await page.getByTestId('ai-button').click();
 });
 
 await check('export: MP3', async () => {

@@ -4,6 +4,9 @@ import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
 import { analyzeMix, LISTEN_TOOL, type Renderer } from './listen';
+import { channelAudio, measureVocal, VOCAL_LISTEN_TOOL } from './vocals';
+import { COACH_INSTRUCTION, coachOn, QUICK_LESSONS, splitLessons } from './coach';
+import { recordOutcome, runTasteTool, TASTE_TOOL_NAMES, tasteSummary } from './taste';
 import { renderOffline } from '../engine/render/offline';
 import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
 import { setWritingContext } from './writing';
@@ -44,7 +47,7 @@ export const modelName = (model: AiModel) => AI_MODELS.find((m) => m.id === mode
 /** Asking for music to be written (rather than a change to the sound). */
 const WRITING = /\b(beats?|groove|rhythm|drum (pattern|part|loop)|melod(y|ies|ic)|chords?|progression|bass ?lines?|riffs?|hooks?|arp(eggio)?s?|fills?|variations?|compose|write|program|notes?|patterns?|loops?|parts?|songs?|tracks?|verse|chorus|intro|outro)\b/i;
 /** Asking for a mix check: the stronger model reads the measurements better. */
-const MIX_CHECK = /\b(design|patch|presets?|sounds? like|effect chain|chain|mix ?check|check (my|the) mix|analy[sz]e|listen to|lufs|loudness|mud(dy)?|clash(es|ing)?|masking|balance|master(ing)?|how does (it|this|the mix|my mix) sound)\b/i;
+const MIX_CHECK = /\b(vocals?|recording|take|design|patch|presets?|sounds? like|effect chain|chain|mix ?check|check (my|the) mix|analy[sz]e|listen to|lufs|loudness|mud(dy)?|clash(es|ing)?|masking|balance|master(ing)?|how does (it|this|the mix|my mix) sound)\b/i;
 
 /**
  * The model that answers. An Auto choice picks a light, quick model for
@@ -75,8 +78,10 @@ How to work:
 - Designing sounds: for a described sound ("a warm 80s pluck", "a dark wobbly bass"), call design_synth once with every setting (and effects if the sound needs them), on the focused synth channel, or as a new channel (new_channel true, named after the sound) when the focus isn't a synth or the user wants a new sound. set_effect_chain builds a whole chain at once ("a lo-fi chain on the keys"). Use save_preset only when the user asks to save or keep it as a preset, then say it is in My presets in the browser. Afterwards describe the sound in one line and invite the user to play a few notes to hear it.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
 - Hearing the mix: analyze_mix renders the song or pattern on the user's PC and measures it (loudness, peaks, balance, stereo, each part and which parts clash). Call it first when the user asks how the mix sounds, asks for a mix check, or asks for help with loudness, mud, harshness, clashing parts or balance; skip it for a simple tweak of one sound ("brighter", "more reverb"). Base your advice on its numbers: quote the main ones in plain words (for example "-19 LUFS, quieter than streaming level") and fix the biggest problems first, using the parts' targets. After mix changes made because of it, you may call it once more to check the result, then report before and after. It measures, it doesn't truly hear: taste, the performance and the song itself are still for the user's ears.
+- Recorded vocals (and other recordings on a track's audio channel): call analyze_vocal on that channel first, then build the chain with vocal_chain in your next reply, choosing the style that fits the song (the tempo, key and parts say a lot: trap or drill suits rap or bright_pop, slow R&B suits rnb_airy, an acoustic song suits clean or warm) and using its suggested high_pass_hz, comp_threshold_db, compression, de_ess and mud_cut_db. Then say what the recording measured in plain words (noise, sibilance, how even it is) and what the chain does. Recording problems that EQ can't fix (distortion from clipping, loud room noise) are worth saying honestly, with how to record better next time. To balance the vocal against the beat, use analyze_mix and the channel's fader.
+- Taste: a <taste> block, when present, lists what the user asked you to remember and which of your recent changes they kept or undid. Lean toward what they keep and away from what they undid, unless the request says otherwise. When the user states a lasting preference ("I like...", "always...", "never...", "remember that..."), save it with remember_preference as well as acting on it.
 - Without analyze_mix you reason from the settings only. Be honest about that when it matters.
-- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting. The one exception is analyze_mix: call it alone first, then make your changes in the next reply once you have its numbers.
+- Be quick: the user is waiting. Make all your changes in a single reply, calling every tool you need at once, and write your short answer in that same reply. Don't look things up step by step; the project summary already has every setting. The exceptions are analyze_mix and analyze_vocal: call them alone first, then make your changes in the next reply once you have its numbers.
 - If a request is unclear, make your best reasonable change and say what you assumed, rather than asking first. The user can undo everything you did in one step.
 - After making changes, reply in plain language in 1 to 4 short sentences: what you changed (with the key numbers) and why. No headings, no tables. If you only answer a question, keep it just as short.`;
 
@@ -85,6 +90,8 @@ export interface ChatItem {
   text: string;
   /** What the assistant changed while answering this. */
   changes?: string[];
+  /** Coach mode: the ideas behind it, one short lesson each. */
+  lessons?: string[];
 }
 
 export interface AiState {
@@ -95,7 +102,7 @@ export interface AiState {
   /** Changes made so far while the assistant is working. */
   live: string[] | null;
   /** The last reply's changes are on top of the undo history, waiting for Keep or Undo. */
-  pending: { key: string; count: number } | null;
+  pending: { key: string; count: number; request?: string; changes?: string[] } | null;
   /** When the current request started (ms since epoch), for the timer. */
   startedAt: number | null;
   /** Which round trip to the model this is (1 = the first). */
@@ -177,7 +184,7 @@ export function quickFix(id: QuickFixId, focus: string | null, said?: string, am
   const changed = changes.length > 0 && history.lastMergeKey === key;
   if (changed) {
     relabel(key, changes);
-    items.push({ role: 'assistant', text: `${fix.label}${amount > 1 ? " (a lot)" : amount < 1 ? " (a bit)" : ""}: done instantly, without the AI.`, changes });
+    items.push({ role: 'assistant', text: `${fix.label}${amount > 1 ? " (a lot)" : amount < 1 ? " (a bit)" : ""}: done instantly, without the AI.`, changes, ...(coachOn() ? { lessons: [QUICK_LESSONS[id]] } : {}) });
   } else {
     items.push({ role: 'assistant', text: `${fix.label} is already as far as the quick fix goes here. Ask the AI for something more specific.` });
   }
@@ -205,7 +212,8 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
   conversationProvider = providerOf(model);
   const focusLine = target ? `Focus: ${focusName(p0, target, soundName)} (target "${target}")` : 'Focus: Whole song';
   const modeLine = `Veyra is in ${session.playMode === 'song' ? 'Song' : 'Pattern'} mode.`;
-  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${focusLine}\n${modeLine}\n\n${q}` };
+  const taste = tasteSummary();
+  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${taste ? `<taste>\n${taste}\n</taste>\n` : ''}${focusLine}\n${modeLine}\n${coachOn() ? `${COACH_INSTRUCTION}\n` : ''}\n${q}` };
   // A reply that finished early (see below) leaves its tool results waiting: the new question joins them.
   const last = conversation.at(-1);
   if (last?.role === 'user' && Array.isArray(last.content)) last.content = [...last.content, ask];
@@ -248,11 +256,17 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       let failed = false;
       for (const call of calls) {
         let out: ToolOutcome = { text: '', isError: false };
-        if (call.name === LISTEN_TOOL) {
-          out = await listen(call.input);
+        if (call.name === LISTEN_TOOL || call.name === VOCAL_LISTEN_TOOL) {
+          out = call.name === LISTEN_TOOL ? await listen(call.input) : await listenVocal(call.input);
           if (stopped) throw new Error('Stopped.');
           if (out.isError) failed = true;
           results.push({ type: 'tool_result', tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
+          continue;
+        }
+        if (TASTE_TOOL_NAMES.has(call.name)) {
+          const t = runTasteTool((call.input ?? {}) as Record<string, unknown>);
+          if (t.change && !changes.includes(t.change)) changes.push(t.change);
+          results.push({ type: 'tool_result', tool_use_id: call.id, content: t.text });
           continue;
         }
         history.apply('AI: changes', (d) => { out = runTool(d, call.name, call.input, soundName, nameOf); }, { mergeKey: key, mergeAlways: true });
@@ -265,7 +279,7 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
       // The model already explained its changes and they all worked: skip the extra round trip
       // that would only confirm them. The results go along with the next question.
       // Measurements are for the model to read, so a reply that asked for them always continues.
-      if (said && !failed && !calls.some((c) => c.name === LISTEN_TOOL)) break;
+      if (said && !failed && !calls.some((c) => c.name === LISTEN_TOOL || c.name === VOCAL_LISTEN_TOOL)) break;
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -273,11 +287,33 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
     if (hasOpenToolCall() || conversation.at(-1)?.role === 'user') conversation = trimToLastAnswer();
   }
   const items = [...state.items];
-  if (answer || changes.length) items.push({ role: 'assistant', text: answer || 'Done.', changes });
+  if (answer || changes.length) {
+    const { text: said, lessons } = splitLessons(answer);
+    items.push({ role: 'assistant', text: said || 'Done.', changes, ...(lessons.length ? { lessons } : {}) });
+  }
   if (error) items.push({ role: 'error', text: error });
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
-  set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, activity: null, items, pending: changed ? { key, count: changes.length } : null });
+  set({ busy: false, live: null, startedAt: null, step: 0, draft: '', answering: null, activity: null, items, pending: changed ? { key, count: changes.length, request: q, changes } : null });
+}
+
+/** Measure the recordings on an audio channel for the AI (vocals.ts). Changes nothing. */
+async function listenVocal(raw: unknown): Promise<ToolOutcome> {
+  const target = String((raw as { target?: unknown } | null)?.target ?? '');
+  const p = history.get();
+  const ch = p.channels.find((c) => c.id === target);
+  if (ch?.kind !== 'audio') return { text: `"${target}" is not an audio channel.`, isError: true };
+  const k = kit;
+  if (!k) return { text: 'The sounds are still loading; try again in a moment.', isError: true };
+  set({ activity: 'Listening to the recording…' });
+  try {
+    await new Promise((r) => setTimeout(r, 0));
+    const audio = channelAudio(p, target, (id) => k.sounds.get(id)?.buffer);
+    if (!audio) return { text: `Nothing is recorded on ${ch.name} yet (or its samples are missing).`, isError: true };
+    return { text: JSON.stringify({ channel: ch.name, clips: audio.clips, ...measureVocal(audio.data, audio.sampleRate) }), isError: false };
+  } finally {
+    set({ activity: null });
+  }
 }
 
 /** Render and measure the mix for the AI (listen.ts). Changes nothing. */
@@ -321,21 +357,31 @@ function relabel(key: string, changes: string[]): void {
 }
 
 /** Keep the last reply's changes. */
-export function keepAi(): void { set({ pending: null }); }
+export function keepAi(): void {
+  const p = state.pending;
+  if (p?.request) recordOutcome(p.request, p.changes ?? [], true);
+  set({ pending: null });
+}
 
 /** Undo the last reply's changes in one go, if nothing else was changed since. */
 export function undoAi(): void {
   const p = state.pending;
+  set({ pending: null });
   if (p && history.lastMergeKey === p.key) {
     history.undo();
     toast('Undid the AI changes.');
+    if (p.request) recordOutcome(p.request, p.changes ?? [], false);
   }
-  set({ pending: null });
 }
 
 /** The pending bar goes away once anything else changes the project. */
 history.subscribe(() => {
-  if (state.pending && history.lastMergeKey !== state.pending.key) set({ pending: null });
+  const p = state.pending;
+  if (p && history.lastMergeKey !== p.key) {
+    // Ctrl+Z on the AI's changes counts as undoing them; anything else as keeping them.
+    if (p.request) recordOutcome(p.request, p.changes ?? [], !history.redoLabel?.startsWith('AI'));
+    set({ pending: null });
+  }
 });
 
 // For the end-to-end tests: swap in a fake model.

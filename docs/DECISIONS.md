@@ -442,3 +442,26 @@ as for pattern clips.
 - **Track audio channels (format 10).** `AudioChannel` is a third channel kind with no instrument; `TrackSettings.channel` points at it. Older files have none and play samples straight to the master as before.
 - **Pan law changed.** Channels now pan with a splitter-based balance at -3 dB per side (the master at unity), replacing StereoPannerNode, which played stereo sources 3 dB louder than mono ones at centre. Mono sources sound the same as before; stereo sources on a channel are 3 dB quieter at centre, which removes the jump described in 46.
 - **Trim and fades** are stored on the clip (`trim`, `fadeIn`, `fadeOut` in seconds) and set from the Audio tab; trimming the start keeps the rest of the sample where it was on the timeline.
+
+## 48. AI stage 6: help with recorded vocals (22 Dec)
+
+- **Measure, then build.** The AI first calls `analyze_vocal` (read-only, measured on the PC from the take buffers, no render), then `vocal_chain` with the suggested numbers. Like `analyze_mix`, a reply that measured always continues to a second round trip.
+- **Styles, not free-for-all.** `vocal_chain` applies a tested recipe per style (high-pass as the first effect, EQ, compressor, style effects) and takes only a few overrides (high-pass, threshold, compression amount, mud cut, reverb, de-ess). That keeps results predictable and one undo step.
+- **Compressor threshold from the take.** Threshold = loud-phrase level (90th percentile of 50 ms frames) minus 3, 7 or 11 dB for light, medium or heavy, with ratios 2, 3.5 and 6.
+- **Rumble is judged on its own.** Level, voicing and noise floor ignore the band under 80 Hz, so steady low hum doesn't look like loud singing.
+- **No dynamic de-esser yet.** Web Audio's compressor can't be keyed from the s band and has a fixed look-ahead delay, so a split-band de-esser would comb-filter. De-ess is a gentle high-shelf cut at 6.5 kHz instead, and the AI says so.
+- **Which recording.** The Vocal chain button works on the armed track's channel, else the selected sample's track, else the first audio channel with recordings.
+
+## 49. AI stage 7: learning your taste (22 Dec)
+
+- **Simple, visible notes, not a hidden model.** Taste is a list on this PC (localStorage `veyra.aiTaste.v1`): the request and change labels of the last 40 replies with kept or undone, plus up to 30 preferences in the user's words. The user sees exactly what is sent and can delete any line.
+- **What counts.** Keep or Undo on the bar; Ctrl+Z right after a reply counts as undone; any other edit counts as kept. Quick fixes aren't recorded (they are rules, not the AI's choices).
+- **What is sent.** Each request carries a `<taste>` block with the notes and the last 12 outcomes, so cost stays small. The system prompt tells the model to lean toward what was kept and away from what was undone, unless asked otherwise.
+- **Preferences from chat.** `remember_preference` saves a lasting preference when the user states one; it is not an undoable project change, so it is applied outside the undo step.
+
+## 50. AI stage 8: coach mode (22 Dec)
+
+- **Lessons ride along with the answer.** With coach mode on, each request asks the model to finish with a "Coach notes:" list (at most 4 lines, each naming the idea). Veyra splits those lines off and shows them in a Why box under the changes; the answer itself stays short. No extra round trip.
+- **Quick fixes teach offline.** Each quick fix has a fixed lesson written in coach.ts, so coach mode works without a key or internet.
+- **The instruction goes in the request, not the system prompt**, so turning coach mode on or off doesn't change the cached system prompt.
+- **The key button is now just a key icon** (with a tooltip), as Jai asked in PR 21's list, to make room for Coach and Taste in the window's title bar.
