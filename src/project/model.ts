@@ -113,6 +113,9 @@ export interface DrumPad {
   effects?: Effect[];
   /** Taken out of the channel rack (its MPK pad still plays it). Missing = shown. */
   hidden?: boolean;
+  /** Muted or soloed on its own in the channel rack (missing = no). See audible.ts. */
+  mute?: boolean;
+  solo?: boolean;
 }
 
 export const PAD_ENV_DEFAULT: PadEnvelope = { attack: 0, hold: 0.25, decay: 0.4 };

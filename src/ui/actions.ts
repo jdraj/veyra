@@ -434,6 +434,9 @@ export function removePadFromRack(pad: number): void {
   update(`Remove ${name}`, (x) => {
     const dd = x.channels.find((c): c is DrumChannel => c.kind === 'drums')!;
     dd.pads[pad].hidden = true;
+    // A solo left on a sound you can't see would silence everything else.
+    delete dd.pads[pad].mute;
+    delete dd.pads[pad].solo;
     for (const pt of x.patterns) {
       pt.rows[pad] = pt.rows[pad].map(() => 0);
       delete pt.notes[key];

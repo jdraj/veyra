@@ -255,6 +255,64 @@ await check('channel rack: click steps, they play in pattern mode', async () => 
   await page.keyboard.press('Space');
 });
 
+await check('mute all / play all, and solo one drum sound: only it is heard', async () => {
+  await page.getByRole('tab', { name: 'Channel Rack' }).click();
+  // Real renders: the kick on step 1, the snare on step 5, the synth on step 9.
+  const levels = () => page.evaluate(async () => {
+    const v = window.__veyra;
+    const mutes = v.history.get().channels;
+    const p = v.createDefaultProject();
+    p.master.limiter = false;
+    const d = p.channels.find((c) => c.kind === 'drums'), now = mutes.find((c) => c.kind === 'drums');
+    d.pads.forEach((x, i) => { x.mute = now.pads[i].mute; x.solo = now.pads[i].solo; });
+    const synth = p.channels.find((c) => c.kind === 'synth'), rackSynth = mutes.find((c) => c.kind === 'synth');
+    synth.mute = rackSynth.mute; synth.solo = rackSynth.solo;
+    p.patterns[0].rows[0][0] = 110;
+    p.patterns[0].rows[1][4] = 110;
+    p.patterns[0].notes[synth.id] = [{ id: 'n', pitch: 60, start: 960 * 2, length: 480, velocity: 110 }];
+    const buf = await v.renderOffline(p, { seconds: 1.6, sampleRate: 48000, kit: v.kit, mode: 'pattern' });
+    const x = buf.getChannelData(0);
+    const peak = (from) => { let m = 0; for (let i = from * 48000; i < (from + 0.2) * 48000; i++) m = Math.max(m, Math.abs(x[i])); return m; };
+    return [peak(0), peak(0.5), peak(1)].map((m) => m > 0.02);
+  });
+  const all = page.getByTestId('mute-all');
+  if ((await all.textContent()) === 'Play all') await all.click();
+  assert.deepEqual(await levels(), [true, true, true]);
+  await all.click();
+  assert.equal(await all.textContent(), 'Play all');
+  assert.deepEqual(await levels(), [false, false, false]);
+  await page.getByTestId('rack-solo-2').click(); // soloing a muted sound brings it back
+  assert.deepEqual(await levels(), [false, true, false]);
+  await page.screenshot({ path: 'test-results/rack-solo.png' });
+  await all.click();
+  assert.equal(await all.textContent(), 'Mute all');
+  assert.deepEqual(await levels(), [true, true, true]);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+  assert.equal(await all.textContent(), 'Mute all');
+});
+
+await check('channel names stay in place while the steps scroll under them', async () => {
+  await page.getByLabel('Pattern length').selectOption('64');
+  const name = page.getByTestId('rack-name-1');
+  const before = await name.boundingBox();
+  const step = await page.getByTestId('step-1-1').boundingBox();
+  await page.getByTestId('rack').evaluate((el) => { el.scrollLeft = 1e6; });
+  const after = await name.boundingBox();
+  assert.ok((await page.getByTestId('step-1-1').boundingBox()).x < step.x - 100, 'the steps scrolled');
+  assert.equal(after.x, before.x);
+  await page.getByTestId('mute-all').click({ trial: true }); // still in view
+  // Everything in the frozen part is what you click there, not a step underneath, and the last step is reachable.
+  const hit = await page.evaluate(({ x, y }) => [0, 60, 118, 128, 150, 170, 195].map((d) => !!document.elementFromPoint(x + d, y)?.closest('.rack-side')), { x: after.x + 1, y: after.y + 12 });
+  assert.ok(hit.every(Boolean), `steps show through: ${hit}`);
+  const was = await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).rows[0][63]; });
+  await page.getByTestId('step-1-64').click();
+  assert.notEqual(await page.evaluate(() => { const p = window.__veyra.history.get(); return p.patterns.find((x) => x.id === p.currentPatternId).rows[0][63]; }), was);
+  await page.screenshot({ path: 'test-results/rack-scrolled.png' });
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.getByTestId('rack').evaluate((el) => { el.scrollLeft = 0; });
+});
+
 await check('record: pad hits while playing land in the pattern', async () => {
   await page.getByRole('button', { name: 'Record' }).click();
   await page.keyboard.press('Space');

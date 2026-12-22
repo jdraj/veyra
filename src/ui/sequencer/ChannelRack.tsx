@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { currentPattern, isInstrument, notesOf, padNoteKey, PATTERN_LENGTHS, patternTicks, STEP_TICKS, type DrumChannel, type InstrumentChannel } from '../../project/model';
+import { allPlaying, channelAudible, padAudible } from '../../project/audible';
 import { INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../../packs/builtin';
-import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel } from '../channels';
+import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel, toggleMuteAll, togglePad } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
 import { addDrumSound, clearPadInPattern, fillPadRow, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
@@ -85,6 +86,8 @@ export function ChannelRack() {
   const used = new Set(pattern.rows.flatMap((row, i) => (row.some((v) => v > 0) || notesOf(pattern, padNoteKey(i)).length ? [i] : [])));
   const visible = drums.pads.map((_, i) => i).filter((i) => !drums.pads[i].hidden || used.has(i));
 
+  const playing = allPlaying(project);
+
   const onCellDown = (e: React.PointerEvent, pad: number, step: number) => {
     if (e.button !== 0 && e.button !== 2) return;
     // Left button paints (or erases, starting on a lit step); the right button always erases.
@@ -132,6 +135,13 @@ export function ChannelRack() {
         <button className="btn small" onClick={() => setRenaming(true)} title="Rename this pattern">Rename</button>
         <button className="btn small" onClick={() => deletePattern(pattern.id)} title="Delete this pattern and its clips">Delete</button>
         <div className="sep" />
+        <button
+          className={`btn small mute-all${playing ? '' : ' on'}`}
+          onClick={toggleMuteAll}
+          title={playing ? 'Mute every channel in the rack. Then turn them back on one at a time.' : 'Play every channel: clears all mutes and solos'}
+          data-testid="mute-all"
+        >{playing ? 'Mute all' : 'Play all'}</button>
+        <div className="sep" />
         <div className="field">
           <label>Steps</label>
           <select aria-label="Pattern length" value={pattern.steps} onChange={(e) => setPatternLength(Number(e.target.value))}>
@@ -151,9 +161,12 @@ export function ChannelRack() {
         {visible.map((pad) => {
           const sound = kit?.sounds.get(drums.pads[pad].soundId);
           return (
-            <div className="rack-row" key={pad}>
-              <RackName pad={pad} name={sound?.name} selected={selKey === padNoteKey(pad)} notes={notesOf(pattern, padNoteKey(pad)).length} fx={drums.pads[pad].effects?.length ?? 0} />
-              <Knob target={`pad:drums.${pad}.gain`} label="Level" size={20} compact />
+            <div className={`rack-row${padAudible(project, pad) ? '' : ' muted'}`} key={pad}>
+              <div className="rack-side">
+                <RackName pad={pad} name={sound?.name} selected={selKey === padNoteKey(pad)} notes={notesOf(pattern, padNoteKey(pad)).length} fx={drums.pads[pad].effects?.length ?? 0} />
+                <MuteSolo name={sound?.name ?? `Sound ${pad + 1}`} on={!drums.pads[pad].mute && !drums.mute} solo={!!drums.pads[pad].solo} toggle={(key) => togglePad(pad, key)} testId={`rack-solo-${pad + 1}`} />
+                <Knob target={`pad:drums.${pad}.gain`} label="Level" size={20} compact />
+              </div>
               <div className="steps">
                 {pattern.rows[pad].map((v, step) => (
                   <div
@@ -173,7 +186,7 @@ export function ChannelRack() {
             </div>
           );
         })}
-        {instruments.map((ch) => <InstrumentRow key={ch.id} ch={ch} pattern={pattern} selected={selKey === ch.id} />)}
+        {instruments.map((ch) => <InstrumentRow key={ch.id} ch={ch} audible={channelAudible(project, ch)} pattern={pattern} selected={selKey === ch.id} />)}
         <div className="rack-row add-row">
           <button className="btn small ghost" onClick={addChannelMenu} data-testid="add-channel" title="Add an instrument channel (synth, piano, guitar, bass). Or drag a preset here from the sidebar.">
             <Glyph name="plus" size={12} /> Add channel
@@ -230,8 +243,31 @@ function channelIcon(ch: InstrumentChannel): IconName {
   return 'piano';
 }
 
-/** An instrument channel's row: mute light, name, and a small picture of its notes. */
-function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; pattern: Pattern; selected: boolean }) {
+/** A row's mute light and solo button. */
+function MuteSolo({ name, on, solo, toggle, testId }: { name: string; on: boolean; solo: boolean; toggle: (key: 'mute' | 'solo') => void; testId: string }) {
+  return (
+    <>
+      <button
+        className={`led${on ? ' on' : ''}`}
+        aria-pressed={on}
+        aria-label={`${name} on`}
+        title={on ? 'Click to mute this channel' : 'Muted. Click to unmute.'}
+        onClick={() => toggle('mute')}
+      />
+      <button
+        className={`ms solo${solo ? ' on' : ''}`}
+        aria-pressed={solo}
+        aria-label={`Solo ${name}`}
+        title={solo ? 'Stop soloing' : 'Solo: hear only this channel. Solo more to hear them together.'}
+        onClick={() => toggle('solo')}
+        data-testid={testId}
+      >S</button>
+    </>
+  );
+}
+
+/** An instrument channel's row: name, mute light, solo, and a small picture of its notes. */
+function InstrumentRow({ ch, audible, pattern, selected }: { ch: InstrumentChannel; audible: boolean; pattern: Pattern; selected: boolean }) {
   const renaming = useSession().renamingChannel === ch.id;
   const setRenaming = (on: boolean) => setSession({ renamingChannel: on ? ch.id : null });
   const drop = useDropTarget(
@@ -256,36 +292,32 @@ function InstrumentRow({ ch, pattern, selected }: { ch: InstrumentChannel; patte
     ], ch.name);
   };
   return (
-    <div className={`rack-row synth-row${selected ? ' selected' : ''}${ch.mute ? ' muted' : ''}${drop.over ? ' drop' : ''}`} data-testid={`channel-${ch.id}`} {...drop.props}>
-      {renaming ? (
-        <input
-          autoFocus
-          className="rack-rename"
-          defaultValue={ch.name}
-          aria-label="Channel name"
-          onBlur={(e) => { renameChannel(ch.id, e.target.value); setRenaming(false); }}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(false); }}
-        />
-      ) : (
-        <button
-          className={`rack-name${selected ? ' selected' : ''}`}
-          onClick={() => selectChannel(ch.id)}
-          onDoubleClick={() => openPianoRoll(ch.id)}
-          onContextMenu={menu}
-          title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click for rename and delete.`}
-          data-testid={`channel-name-${ch.id}`}
-        >
-          <Glyph name={channelIcon(ch)} size={13} />{ch.name}
-        </button>
-      )}
-      <button
-        className={`led${ch.mute ? '' : ' on'}`}
-        aria-pressed={!ch.mute}
-        aria-label={`${ch.name} on`}
-        title={ch.mute ? 'Muted. Click to unmute.' : 'Click to mute this channel'}
-        onClick={() => toggleChannel(ch.id, 'mute')}
-      />
-      <Knob target={`channel:${ch.id}.volume`} label="Volume" size={20} compact />
+    <div className={`rack-row synth-row${selected ? ' selected' : ''}${audible ? '' : ' muted'}${drop.over ? ' drop' : ''}`} data-testid={`channel-${ch.id}`} {...drop.props}>
+      <div className="rack-side">
+        {renaming ? (
+          <input
+            autoFocus
+            className="rack-rename"
+            defaultValue={ch.name}
+            aria-label="Channel name"
+            onBlur={(e) => { renameChannel(ch.id, e.target.value); setRenaming(false); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(false); }}
+          />
+        ) : (
+          <button
+            className={`rack-name${selected ? ' selected' : ''}`}
+            onClick={() => selectChannel(ch.id)}
+            onDoubleClick={() => openPianoRoll(ch.id)}
+            onContextMenu={menu}
+            title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click for rename and delete.`}
+            data-testid={`channel-name-${ch.id}`}
+          >
+            <Glyph name={channelIcon(ch)} size={13} />{ch.name}
+          </button>
+        )}
+        <MuteSolo name={ch.name} on={!ch.mute} solo={ch.solo} toggle={(key) => toggleChannel(ch.id, key)} testId={`channel-solo-${ch.id}`} />
+        <Knob target={`channel:${ch.id}.volume`} label="Volume" size={20} compact />
+      </div>
       <div
         className="roll-preview"
         style={{ width: pattern.steps * 24 - 2 }}

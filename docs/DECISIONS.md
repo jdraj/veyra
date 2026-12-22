@@ -472,3 +472,11 @@ as for pattern clips.
 - **Per minute:** wait the given delay once (capped at 30 s, default 15 s) on the same model, then fall back to the lighter model. **Per day:** remember the model as used up until the next midnight Pacific (when Google resets daily limits) and go straight to the lighter model without spending a request. Each model has its own allowance.
 - **Auto uses Flash only for writing music.** Google no longer publishes fixed free-tier numbers (AI Studio shows each project's), and reports put Flash at a small daily allowance with Flash Lite larger. Mix checks, vocals and sound design work from Veyra's measurements and do well on Flash Lite. Pro is treated as not free: picked by hand, a daily 429 falls back to Flash.
 - **Requests per reply:** a simple change is 1 request (the reply explains and changes at once); Check mix, Vocal chain and anything that measures first is 2, sometimes 3.
+
+## 52. Mute, solo and frozen names in the channel rack (22 Dec)
+
+- **Drum sounds mute and solo like channels.** To the user each rack row is a channel, so `DrumPad` has optional `mute` and `solo`, and `src/project/audible.ts` is the one place that decides what is heard (engine, rack and mix check all use it). Both fields are optional, so the project format stays at 10.
+- **A gain per drum sound, after its effects**, does the muting. It works at once on sounds already ringing, and a silent hat no longer chokes an audible one.
+- **One toggle, not two buttons.** It reads Mute all only when nothing is muted or soloed; otherwise Play all, which clears both. Recordings on the timeline aren't rack rows, so Mute all leaves them alone.
+- **Solo means only that.** Soloing unmutes the row, and timeline samples without a channel (straight to the master) go quiet during a solo too.
+- **The rows are their own scroll area**, with the left part of each row sticky, so both the names and the pattern controls stay visible.

@@ -235,11 +235,17 @@ button, input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---------- channel rack ---------- */
-.rack { display: flex; flex-direction: column; gap: 10px; min-width: max-content; }
+.rack { display: flex; flex-direction: column; gap: 10px; height: 100%; }
 .rack-head { display: flex; align-items: center; gap: 6px; }
 .rack-head .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
-.rack-grid { display: flex; flex-direction: column; gap: 3px; }
-.rack-row { display: flex; align-items: center; gap: 6px; }
+/* Only the rows scroll, so the pattern controls above them stay put. */
+.rack-grid { display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow: auto; }
+/* As wide as its steps: the frozen part below can only stick within its row. */
+.rack-row { display: flex; align-items: center; min-width: max-content; }
+/* Name, mute, solo and level stay in place while the steps scroll under them. The row gap is padding here, so no step shows through it. */
+.rack-side { position: sticky; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding-right: 6px; background: var(--bg-1); }
+.mute-all { min-width: 62px; }
+.mute-all.on { color: var(--accent-2); border-color: var(--accent); background: var(--accent-dim); }
 .rack-name {
   width: 116px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px;
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-3);
@@ -425,7 +431,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 }
 .led::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--line-2); transition: background 100ms, box-shadow 100ms; }
 .led.on::after { background: var(--accent); box-shadow: 0 0 6px rgba(139,92,246,0.7); }
-.rack-row.muted .rack-name, .rack-row.muted .roll-preview { opacity: 0.45; }
+.rack-row.muted .rack-name, .rack-row.muted .roll-preview, .rack-row.muted .steps { opacity: 0.45; }
 .rack-row.synth-row { animation: row-in 180ms ease-out; }
 @keyframes row-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 .roll-empty { position: absolute; left: 8px; top: 5px; font-size: 11px; color: var(--text-3); }
@@ -746,8 +752,6 @@ select option:disabled { color: var(--text-3); }
 .save-preset { display: inline-flex; gap: 4px; align-items: center; }
 .save-preset input { width: 130px; height: 24px; background: var(--bg-1); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 6px; font: inherit; font-size: 12px; }
 .save-preset input:focus { outline: none; border-color: var(--accent); }
-/* Instrument rows carry a mute light and a volume knob where drum rows have one level knob: a narrower name keeps the columns lined up. */
-.rack-row.synth-row .rack-name, .rack-row.synth-row .rack-rename { width: 90px; }
 
 /* Audio tab: input level and options */
 .input-meter { height: 6px; margin-top: 8px; background: var(--bg-3); border-radius: 3px; overflow: hidden; max-width: 320px; }
