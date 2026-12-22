@@ -1,6 +1,6 @@
 import { defaultComp, defaultEq, defaultSampled, defaultSynth, type InstrumentChannel, type Project, type SampledParams, type SynthParams } from './model';
 import type { Effect } from './effects';
-import { findTonal } from '../engine/instruments/tonal';
+import { instrumentInfo } from '../engine/instruments/recorded';
 
 /** A readable id that is unique in the project, like "piano" or "piano-2". */
 export function channelId(p: Project, base: string): string {
@@ -21,7 +21,7 @@ export type NewChannel =
   | { kind: 'sampled'; instrumentId: string; name?: string; params?: SampledParams; presetName?: string; reverb?: number; effects?: Effect[] };
 
 export const channelBaseName = (spec: NewChannel): string =>
-  spec.name ?? spec.presetName ?? (spec.kind === 'synth' ? 'Synth' : findTonal(spec.instrumentId).name);
+  spec.name ?? spec.presetName ?? (spec.kind === 'synth' ? 'Synth' : instrumentInfo(spec.instrumentId).name);
 
 /** Build a new instrument channel for a project (not added yet). */
 export function createInstrumentChannel(p: Project, spec: NewChannel, id = channelId(p, channelBaseName(spec))): InstrumentChannel {

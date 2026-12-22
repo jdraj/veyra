@@ -4,6 +4,7 @@ import type { SchedEvent } from '../../src/engine/scheduler/scheduler';
 import { parseProject, serializeProject } from '../../src/project/serialize';
 import { defaultEq, defaultSampled, padNoteKey, type SampledChannel } from '../../src/project/model';
 import { getTarget } from '../../src/project/targets';
+import { instrumentInfo } from '../../src/engine/instruments/recorded';
 import { findTonal, nearestRoot, noteHz, pluckedString, ROOT_SPACING, TONAL_INSTRUMENTS } from '../../src/engine/instruments/tonal';
 import { encodeMp3 } from '../../src/engine/render/mp3';
 import { STARTER_SETS } from '../../src/packs/sets';
@@ -166,7 +167,7 @@ describe('packs', () => {
           const id = part.sound.instrument;
           const pr = INSTRUMENTS.find((x) => x.id === id);
           expect(pr, `${set.id}: ${id}`).toBeDefined();
-          const t = findTonal(pr!.instrumentId);
+          const t = instrumentInfo(pr!.instrumentId);
           range = [t.low - 2, t.high + 2];
         }
         for (const [pitch, start, len] of part.notes) {

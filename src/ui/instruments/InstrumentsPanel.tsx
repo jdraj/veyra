@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { EngineEvent } from '../../engine/engine';
 import { noteName } from '../../midi/messages';
 import { isInstrument, type Channel, type DrumChannel, type InstrumentChannel, type OscWave, type SampledChannel, type SynthChannel } from '../../project/model';
-import { findTonal, TONAL_INSTRUMENTS } from '../../engine/instruments/tonal';
+import { ALL_INSTRUMENTS, instrumentInfo } from '../../engine/instruments/recorded';
 import { selectChannel } from '../channels';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
@@ -44,7 +44,7 @@ function ChannelPicker({ ch, others }: { ch: InstrumentChannel; others: Instrume
 }
 
 function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentChannel[] }) {
-  const [octave, setOctave] = useState(ch.instrumentId === 'bass-guitar' || ch.instrumentId.startsWith('808') ? 2 : 4);
+  const [octave, setOctave] = useState(() => { const i = instrumentInfo(ch.instrumentId); return i.high <= 66 ? 2 : i.low > 64 ? 5 : 4; });
   const [active, setActive] = useState<number[]>([]);
   const onEvent = useCallback((e: EngineEvent) => { if (e.type === 'notes') setActive(e.notes); }, []);
   useEngineEvent(onEvent);
@@ -53,7 +53,7 @@ function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentCha
     <section className="card" aria-label="Instrument">
       <div className="card-head">
         <ChannelPicker ch={ch} others={others} />
-        <span className="sub">{findTonal(ch.instrumentId).name}</span>
+        <span className="sub">{instrumentInfo(ch.instrumentId).name}</span>
         <div className="tools">
           <select
             aria-label="Instrument"
@@ -63,7 +63,7 @@ function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentCha
               if (c?.kind === 'sampled') c.instrumentId = e.target.value;
             })}
           >
-            {TONAL_INSTRUMENTS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {ALL_INSTRUMENTS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
           <button className="btn small" onClick={() => openShaper()} title="Sound shaper (F8): drag the envelope and EQ, add effects">
             <Glyph name="shaper" size={12} /> Shape

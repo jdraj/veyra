@@ -5,7 +5,7 @@ import { addKit, kitBaseUrl, loadKit, type LoadedKit } from '../engine/samples';
 import { MidiManager, type MidiDevice } from '../midi/manager';
 import type { MidiAction } from '../midi/profiles/types';
 import { History, type ApplyOptions } from '../project/history';
-import { createDefaultProject, isInstrument, padNoteKey, padOfKey, ESSENTIALS_KIT_ID, STARTER_KIT_ID, type NoteKey, type Project } from '../project/model';
+import { createDefaultProject, isInstrument, padNoteKey, padOfKey, ESSENTIALS_KIT_ID, RECORDED_KIT_ID, STARTER_KIT_ID, type NoteKey, type Project } from '../project/model';
 import { parseProject, serializeProject, ProjectFileError } from '../project/serialize';
 import { renderOffline } from '../engine/render/offline';
 import { getTarget } from '../project/targets';
@@ -191,6 +191,11 @@ async function doStartAudio(): Promise<void> {
       await addKit(ctx, kit, kitBaseUrl(ESSENTIALS_KIT_ID));
     } catch (e) {
       toast(`The Essentials kit could not load: ${(e as Error).message}`, 'error');
+    }
+    try {
+      await addKit(ctx, kit, kitBaseUrl(RECORDED_KIT_ID));
+    } catch (e) {
+      toast(`The recorded drums could not load: ${(e as Error).message}`, 'error');
     }
     for (const w of await loadLibrary(ctx, kit)) toast(w, 'error');
     engine = new Engine(ctx, history.get(), kit);

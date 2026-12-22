@@ -1,0 +1,241 @@
+{
+  "id": "veyra-recorded",
+  "name": "Veyra Recorded",
+  "version": 1,
+  "license": "CC-BY-4.0 and CC0-1.0, see docs/CREDITS.md",
+  "sounds": [
+    {
+      "id": "rec-kick",
+      "name": "Studio Kick",
+      "file": "rec-kick.flac",
+      "category": "Kicks"
+    },
+    {
+      "id": "rec-kick-soft",
+      "name": "Soft Kick",
+      "file": "rec-kick-soft.flac",
+      "category": "Kicks"
+    },
+    {
+      "id": "rec-cajon",
+      "name": "Cajon Bass",
+      "file": "rec-cajon.flac",
+      "category": "Kicks"
+    },
+    {
+      "id": "rec-snare",
+      "name": "Studio Snare",
+      "file": "rec-snare.flac",
+      "category": "Snares"
+    },
+    {
+      "id": "rec-snare-ghost",
+      "name": "Snare Ghost",
+      "file": "rec-snare-ghost.flac",
+      "category": "Snares"
+    },
+    {
+      "id": "rec-cajon-slap",
+      "name": "Cajon Slap",
+      "file": "rec-cajon-slap.flac",
+      "category": "Snares"
+    },
+    {
+      "id": "rec-clap",
+      "name": "Hand Claps",
+      "file": "rec-clap.flac",
+      "category": "Claps"
+    },
+    {
+      "id": "rec-hat",
+      "name": "Studio Hat",
+      "file": "rec-hat.flac",
+      "category": "Hats"
+    },
+    {
+      "id": "rec-hat-soft",
+      "name": "Soft Hat",
+      "file": "rec-hat-soft.flac",
+      "category": "Hats"
+    },
+    {
+      "id": "rec-hat-open",
+      "name": "Studio Open Hat",
+      "file": "rec-hat-open.flac",
+      "category": "Hats"
+    },
+    {
+      "id": "crash",
+      "name": "Studio Crash",
+      "file": "crash.flac",
+      "category": "Cymbals",
+      "replaces": true
+    },
+    {
+      "id": "ess-ride",
+      "name": "Studio Ride",
+      "file": "ess-ride.flac",
+      "category": "Cymbals",
+      "replaces": true
+    },
+    {
+      "id": "rec-ride-bell",
+      "name": "Ride Bell",
+      "file": "rec-ride-bell.flac",
+      "category": "Cymbals"
+    },
+    {
+      "id": "rec-china",
+      "name": "China Cymbal",
+      "file": "rec-china.flac",
+      "category": "Cymbals"
+    },
+    {
+      "id": "tom-high",
+      "name": "Studio Tom High",
+      "file": "tom-high.flac",
+      "category": "Toms",
+      "replaces": true
+    },
+    {
+      "id": "tom-mid",
+      "name": "Studio Tom Mid",
+      "file": "tom-mid.flac",
+      "category": "Toms",
+      "replaces": true
+    },
+    {
+      "id": "tom-low",
+      "name": "Studio Tom Low",
+      "file": "tom-low.flac",
+      "category": "Toms",
+      "replaces": true
+    },
+    {
+      "id": "conga",
+      "name": "Real Conga",
+      "file": "conga.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "rec-conga-low",
+      "name": "Real Conga Low",
+      "file": "rec-conga-low.flac",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-bongo",
+      "name": "Real Bongo",
+      "file": "ess-bongo.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "rec-darbuka-doom",
+      "name": "Darbuka Doom",
+      "file": "rec-darbuka-doom.flac",
+      "category": "World"
+    },
+    {
+      "id": "rec-darbuka-tak",
+      "name": "Darbuka Tak",
+      "file": "rec-darbuka-tak.flac",
+      "category": "World"
+    },
+    {
+      "id": "shaker",
+      "name": "Egg Shaker",
+      "file": "shaker.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "rec-maracas",
+      "name": "Maracas",
+      "file": "rec-maracas.flac",
+      "category": "Percussion"
+    },
+    {
+      "id": "ess-tamb",
+      "name": "Real Tambourine",
+      "file": "ess-tamb.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "cowbell",
+      "name": "Real Cowbell",
+      "file": "cowbell.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "ess-clave",
+      "name": "Real Claves",
+      "file": "ess-clave.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "ess-woodblock",
+      "name": "Real Woodblock",
+      "file": "ess-woodblock.flac",
+      "category": "Percussion",
+      "replaces": true
+    },
+    {
+      "id": "rec-castanets",
+      "name": "Castanets",
+      "file": "rec-castanets.flac",
+      "category": "Percussion"
+    },
+    {
+      "id": "tabla-na",
+      "name": "Tabla Na",
+      "file": "tabla-na.flac",
+      "category": "World",
+      "replaces": true
+    },
+    {
+      "id": "tabla-tin",
+      "name": "Tabla Tin",
+      "file": "tabla-tin.flac",
+      "category": "World",
+      "replaces": true
+    },
+    {
+      "id": "tabla-tun",
+      "name": "Tabla Tun",
+      "file": "tabla-tun.flac",
+      "category": "World",
+      "replaces": true
+    },
+    {
+      "id": "tabla-ge",
+      "name": "Tabla Ge",
+      "file": "tabla-ge.flac",
+      "category": "World",
+      "replaces": true
+    },
+    {
+      "id": "tabla-dha",
+      "name": "Tabla Dha",
+      "file": "tabla-dha.flac",
+      "category": "World",
+      "replaces": true
+    },
+    {
+      "id": "rec-tabla-ke",
+      "name": "Tabla Ke",
+      "file": "rec-tabla-ke.flac",
+      "category": "World"
+    },
+    {
+      "id": "rec-tabla-te",
+      "name": "Tabla Te",
+      "file": "rec-tabla-te.flac",
+      "category": "World"
+    }
+  ]
+}

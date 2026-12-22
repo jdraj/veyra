@@ -421,3 +421,13 @@ as for pattern clips.
 - **Dropping a sound on an instrument row swaps it**, keeping the channel id (so its notes), mixer and effects. The name follows the new sound unless the user had renamed the channel.
 - **Typing keys use physical key positions** (KeyboardEvent.code), FL-style: Z row plus S D G H J for one octave, Q row plus numbers for the next, - and = shift the octave. They only work while the piano roll has focus, where they take priority over the single-letter shortcuts (L, M, R).
 - **Indian instruments are synthesised for now** under stable ids (sitar, bansuri, tabla-*, ghungroo) so recorded CC0/CC-BY versions can replace them later without breaking projects.
+
+## 46. Recorded instruments and drums (22 Dec)
+
+- **Real recordings replace the synthesised piano, electric piano, guitars and bass under the same ids**, so existing songs get them without changes. The synthesised versions stay in tonal.ts and play only if the files cannot be read. 808s stay synthesised: that is what an 808 is. The sitar and bansuri stay synthesised too, because no openly licensed recordings of them were found.
+- **Only CC0 and CC BY sources.** GPL and share-alike libraries were left out. Credits are in docs/CREDITS.md and Help > About.
+- **Shipped inside the app** (about 38 MB of Ogg Vorbis), so everything works offline. Instruments load when a channel uses them or you preview them, and leave memory 45 seconds after nothing does.
+- **Up to three playing strengths per note**, picked by velocity, with a sample every 2 to 4 semitones for most instruments. Bowed and blown instruments have a loop baked in, so held notes last. The basses were recorded over one octave only; notes far above that are stretched.
+- **Pitch was measured, not assumed.** Some libraries name octaves differently and some old instruments are 10 to 50 cents out; the build script measures each sample and stores the correction.
+- **Drum recordings are mono.** All drums share one mixer channel, and Web Audio's panner plays a stereo source 3 dB louder than a mono one at centre, so one stereo drum sound raised every other drum by 3 dB while it rang. The same still happens with your own stereo samples on a pad (listed in STATUS under Recorded sounds).
+- **Stand-ins** (`replaces` in kit.json) swap the audio of an older sound but keep its id and name: toms, crash, ride, conga, bongo, shaker, tambourine, cowbell, claves, woodblock and tabla. They are matched to the old sound's level.

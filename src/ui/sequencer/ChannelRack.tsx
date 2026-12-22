@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { currentPattern, isInstrument, notesOf, padNoteKey, PATTERN_LENGTHS, patternTicks, STEP_TICKS, type DrumChannel, type InstrumentChannel } from '../../project/model';
-import { INSTRUMENTS } from '../../packs/builtin';
+import { INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../../packs/builtin';
 import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
@@ -314,8 +314,9 @@ export function addChannelMenuAt(x: number, y: number): void {
   const removed = drums ? drums.pads.flatMap((p, i) => (p.hidden ? [i] : [])) : [];
   openMenu(x, y, [
     { label: 'Synth (empty)', action: () => addChannel({ kind: 'synth' }) },
-    ...INSTRUMENTS.map((i) => ({ label: i.name, action: () => addInstrument(i) })),
+    ...INSTRUMENT_CATEGORIES.flatMap((cat) => INSTRUMENTS.filter((i) => i.category === cat)
+      .map((i, n) => ({ label: i.name, action: () => addInstrument(i), ...(n === 0 ? { section: cat } : {}) }))),
     // Drum sounds that aren't in the rack; each one is an MPK pad.
-    ...removed.map((pad) => ({ label: `Drum: ${kit?.sounds.get(drums!.pads[pad].soundId)?.name ?? `Sound ${pad + 1}`}`, action: () => { addDrumSound(pad); } })),
+    ...removed.map((pad, n) => ({ ...(n === 0 ? { section: 'Drum sounds' } : {}), label: `Drum: ${kit?.sounds.get(drums!.pads[pad].soundId)?.name ?? `Sound ${pad + 1}`}`, action: () => { addDrumSound(pad); } })),
   ], 'Add a channel');
 }

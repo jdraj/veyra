@@ -210,6 +210,7 @@ button, input, select { font: inherit; color: inherit; }
   position: fixed; z-index: 50; min-width: 180px; padding: 4px;
   background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  max-height: calc(100vh - 16px); overflow-y: auto;
 }
 .menu button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; background: transparent; border-radius: var(--radius-sm); cursor: pointer; color: var(--text-2); }
 .menu button:hover { background: var(--bg-4); color: var(--text); }
@@ -310,6 +311,8 @@ button, input, select { font: inherit; color: inherit; }
 .modal .opt { display: flex; align-items: center; gap: 8px; }
 .modal .opt label { color: var(--text-2); width: 110px; }
 .modal .note { color: var(--text-3); font-size: 11px; margin: 0; }
+.modal .credits-title { margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
+.modal .credits { padding-left: 16px; line-height: 1.5; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .progress { height: 4px; background: var(--bg-4); border-radius: 2px; overflow: hidden; }
 .progress > div { height: 100%; background: var(--accent); }
