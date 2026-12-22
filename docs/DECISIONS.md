@@ -431,3 +431,14 @@ as for pattern clips.
 - **Pitch was measured, not assumed.** Some libraries name octaves differently and some old instruments are 10 to 50 cents out; the build script measures each sample and stores the correction.
 - **Drum recordings are mono.** All drums share one mixer channel, and Web Audio's panner plays a stereo source 3 dB louder than a mono one at centre, so one stereo drum sound raised every other drum by 3 dB while it rang. The same still happens with your own stereo samples on a pad (listed in STATUS under Recorded sounds).
 - **Stand-ins** (`replaces` in kit.json) swap the audio of an older sound but keep its id and name: toms, crash, ride, conga, bongo, shaker, tambourine, cowbell, claves, woodblock and tabla. They are matched to the old sound's level.
+
+## 47. Phase 5: recording (22 Dec)
+
+- **Windows audio, no ASIO.** Jai chose to keep the low-latency Windows audio Veyra already uses. ASIO would need native code in the app and a rebuild per Electron version, for a USB mic that gains little from it.
+- **Arm a track, press R.** With a track armed, R records the microphone; with none, R records notes and pads as before. Arming makes the track's own audio channel if it has none, named after the track.
+- **Takes go through the sample library.** Each take is a 24-bit mono WAV stored like an imported sample (same id scheme, kept when the project moves on this PC), so takes can also be dragged anywhere. Recordings may be up to 500 MB; imported files keep the 50 MB limit.
+- **Lining takes up.** Capture runs in an AudioWorklet that stamps each block with its audio-clock frame. A sample captured at time t belongs to the music scheduled at t minus output latency, input latency (as the browser reports it, often 0) and a manual offset. Audio before the record point (the count-in) is cut off before saving. Recording ignores the loop so the take is one clip.
+- **Processing off.** Echo cancellation, noise suppression and automatic gain are switched off so the mic isn't coloured. Monitoring goes through the armed track's channel, effects included, and is off by default (feedback through speakers).
+- **Track audio channels (format 10).** `AudioChannel` is a third channel kind with no instrument; `TrackSettings.channel` points at it. Older files have none and play samples straight to the master as before.
+- **Pan law changed.** Channels now pan with a splitter-based balance at -3 dB per side (the master at unity), replacing StereoPannerNode, which played stereo sources 3 dB louder than mono ones at centre. Mono sources sound the same as before; stereo sources on a channel are 3 dB quieter at centre, which removes the jump described in 46.
+- **Trim and fades** are stored on the clip (`trim`, `fadeIn`, `fadeOut` in seconds) and set from the Audio tab; trimming the start keeps the rest of the sample where it was on the timeline.

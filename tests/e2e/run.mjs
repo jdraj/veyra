@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 mkdirSync('test-results', { recursive: true });
 const server = await preview({ preview: { port: 4173, strictPort: true } });
 const url = server.resolvedUrls.local[0];
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const page = await browser.newPage({ permissions: ['microphone'], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -1486,6 +1486,43 @@ await check('command bar (Ctrl+K) finds and runs an action; hover tips show the 
   assert.ok((await dock()) > 330, 'dragged taller');
   await page.getByTestId('dock-resize').dblclick();
   assert.ok(Math.abs((await dock()) - 300) <= 2, `reset to 300 (${await dock()})`);
+});
+
+await check('recording: arm a track, record the (fake) microphone, take lands on the track', async () => {
+  await page.evaluate(() => { window.__veyra.engine.stop(); window.__veyra.engine.setPosition(0); });
+  await page.getByTestId('track-2-arm').click();
+  await page.waitForFunction(() => window.__veyra.session.armedTrack === 1);
+  const ch = await page.evaluate(() => { const p = window.__veyra.history.get(); const id = p.tracks[1].channel; return p.channels.find((c) => c.id === id); });
+  assert.equal(ch?.kind, 'audio', 'track got an audio channel');
+  await page.getByTestId('dock-audio').click();
+  await page.getByTestId('input-meter').waitFor();
+  const countIn = page.getByTestId('input-countin');
+  if (await countIn.isChecked()) await countIn.uncheck();
+  const before = await page.evaluate(() => window.__veyra.history.get().audioClips.length);
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('r');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/recording.png' });
+  await page.waitForTimeout(1100);
+  await page.keyboard.press('r');
+  await page.waitForFunction((n) => window.__veyra.history.get().audioClips.length === n + 1, before, { timeout: 5000 });
+  const clip = await page.evaluate(() => window.__veyra.history.get().audioClips.at(-1));
+  assert.equal(clip.lane, 1);
+  assert.match(clip.soundId, /^user:/);
+  assert.ok(clip.seconds > 1 && clip.seconds < 2.5, `${clip.seconds} s`);
+  assert.ok(clip.start >= 0 && clip.start < 960, `start ${clip.start}`);
+  const playing = await page.evaluate(() => window.__veyra.engine.isPlaying);
+  assert.equal(playing, false, 'transport stopped with the take');
+  // The take has sound in it (the fake microphone beeps).
+  const peak = await page.evaluate((id) => { const b = window.__veyra.kit.sounds.get(id).buffer.getChannelData(0); let m = 0; for (const v of b) m = Math.max(m, Math.abs(v)); return m; }, clip.soundId);
+  assert.ok(peak > 0.05, `peak ${peak}`);
+  // Fades from the Audio tab.
+  await page.getByTestId('clip-fadein').fill('0.3');
+  const fade = await page.evaluate(() => window.__veyra.history.get().audioClips.at(-1).fadeIn);
+  assert.ok(Math.abs(fade - 0.3) < 0.02, `fade ${fade}`);
+  await page.screenshot({ path: 'test-results/audio-tab.png' });
+  await page.getByTestId('track-2-arm').click();
+  assert.equal(await page.evaluate(() => window.__veyra.session.armedTrack), null);
 });
 
 await check('export: MP3', async () => {

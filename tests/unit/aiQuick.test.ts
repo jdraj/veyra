@@ -78,7 +78,7 @@ describe('AI quick fixes (instant, no AI)', () => {
     runQuickFix(p, 'tighter', 'drums:0', names, (t) => t);
     expect(drums(p).pads[0].env?.decay).toBeCloseTo(0.28, 3);
     const c = instrument(p);
-    const before = c.kind === 'synth' ? c.synth.release : c.params.release;
+    const before = c.kind === 'synth' ? c.synth.release : c.kind === 'sampled' ? c.params.release : 0;
     fix(p, 'longer', c.id);
     const now = p.channels.find((x) => x.id === c.id)!;
     expect(now.kind === 'synth' ? now.synth.release : now.kind === 'sampled' ? now.params.release : 0).toBeGreaterThan(before);

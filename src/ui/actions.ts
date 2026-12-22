@@ -6,6 +6,7 @@ import { snapPitchToScale } from '../project/scales';
 import { secondsPerTick, ticksPerBar } from '../engine/transport/timing';
 import { addFxPreset } from './shaping';
 import { activeKey, addEngineListener, engine, history, kit, noteListeners, padHitListeners, session, setSession, toast, update } from './state';
+import { audioInputState, startAudioRecording, stopAudioRecording } from './audioRecording';
 import { AUDIO_ACCEPT, importFiles, removeSample } from './library';
 import { openMenu } from './components/ContextMenu';
 import { useDropTarget } from './components/drag';
@@ -259,6 +260,11 @@ function finishAllNotes(): void {
 
 let recordTake = 0;
 export function setRecording(on: boolean): void {
+  // With a track armed, R records the microphone onto it.
+  if (session.armedTrack !== null || audioInputState().phase !== 'idle') {
+    if (on) void startAudioRecording(); else void stopAudioRecording();
+    return;
+  }
   if (on) {
     recordTake++;
     if (engine?.playMode !== 'pattern') setPlayMode('pattern');

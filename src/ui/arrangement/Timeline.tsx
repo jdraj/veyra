@@ -5,6 +5,7 @@ import { addBeatSet, setPlayMode, deleteClip, importSamplesToTimeline, moveClip,
 import { useDropTarget } from '../components/drag';
 import { addStarterSet } from '../channels';
 import { useFrame } from '../components/useFrame';
+import { armTrack, liveTake } from '../audioRecording';
 import { engine, history, kit, session, setSession, update, useProject, useSession, useTransportPlaying } from '../state';
 
 /**
@@ -295,6 +296,7 @@ export function Timeline() {
 
 /** Track names with mute and solo, lined up with the timeline lanes. */
 function TrackHeads({ project }: { project: Project }) {
+  const session = useSession();
   const [renaming, setRenaming] = useState<number | null>(null);
   const anySolo = project.tracks.some((t) => t.solo);
   const set = (lane: number, label: string, fn: (t: TrackSettings) => void) => update(label, (p) => {
@@ -319,6 +321,13 @@ function TrackHeads({ project }: { project: Project }) {
             ) : (
               <span className="track-name" title="Double-click to rename" onDoubleClick={() => setRenaming(lane)}>{t.name}</span>
             )}
+            <button
+              className={`ms arm${session.armedTrack === lane ? ' on' : ''}${session.armedTrack === lane && session.recording ? ' live' : ''}`}
+              aria-pressed={session.armedTrack === lane}
+              title={session.armedTrack === lane ? 'Disarm: R goes back to recording notes' : 'Arm for recording: R records your microphone onto this track'}
+              onClick={() => void armTrack(lane)}
+              data-testid={`track-${lane + 1}-arm`}
+            >●</button>
             <button
               className={`ms${t.mute ? ' on' : ''}`}
               aria-pressed={t.mute}
@@ -570,18 +579,24 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.save();
     g.beginPath(); g.rect(cx, cy, cw, ch); g.clip();
     const peaks = peaksOf(a.soundId);
+    const trim = a.trim ?? 0;
     if (peaks) {
       g.fillStyle = 'rgba(244,244,247,0.5)';
       const mid = cy + 12 + (ch - 14) / 2, amp = (ch - 14) / 2;
       const x0 = Math.max(cx, 0), x1 = Math.min(cx + cw, w);
       for (let px = Math.floor(x0); px < x1; px++) {
-        const t0 = ((px - cx) / v.pxPerTick) * spt, t1 = ((px + 1 - cx) / v.pxPerTick) * spt;
+        const t0 = trim + ((px - cx) / v.pxPerTick) * spt, t1 = trim + ((px + 1 - cx) / v.pxPerTick) * spt;
         let pk = 0;
         for (let k = Math.floor(t0 / PEAK_SECONDS); k <= Math.min(peaks.length - 1, Math.floor(t1 / PEAK_SECONDS)); k++) pk = Math.max(pk, peaks[k]);
         const hgt = Math.max(0.5, pk * amp);
         g.fillRect(px, mid - hgt, 1, hgt * 2);
       }
     }
+    // Fades: a line from the corner to full level.
+    const fpx = (sec: number) => (sec / spt) * v.pxPerTick;
+    g.strokeStyle = 'rgba(167,139,250,0.9)';
+    if (a.fadeIn) { g.beginPath(); g.moveTo(cx, cy + ch); g.lineTo(cx + fpx(a.fadeIn), cy + 1); g.stroke(); }
+    if (a.fadeOut) { g.beginPath(); g.moveTo(cx + cw - fpx(a.fadeOut), cy + 1); g.lineTo(cx + cw, cy + ch); g.stroke(); }
     g.fillStyle = '#e4e4ea';
     g.fillText(kit?.sounds.get(a.soundId)?.name ?? 'Missing sample', cx + 5, cy + 9);
     g.restore();
@@ -589,8 +604,20 @@ function draw(g: CanvasRenderingContext2D, dpr: number, w: number, h: number, p:
     g.globalAlpha = 1;
   }
 
+  // The take being recorded right now grows in coral from where recording started.
+  const take = liveTake();
+  if (take && pos > take.start) {
+    const tx = x(take.start), tw = (pos - take.start) * v.pxPerTick;
+    const ty = TOP + take.lane * LANE_H + 3;
+    g.fillStyle = 'rgba(255,154,61,0.22)';
+    g.fillRect(tx, ty, tw, LANE_H - 6);
+    g.fillStyle = '#ff9a3d';
+    g.fillRect(tx, ty, tw, 1); g.fillRect(tx, ty + LANE_H - 7, tw, 1);
+    g.fillText('Recording', tx + 5, ty + 9);
+  }
+
   // Empty state.
-  if (p.clips.length === 0 && p.audioClips.length === 0) {
+  if (p.clips.length === 0 && p.audioClips.length === 0 && !take) {
     g.fillStyle = C.text;
     g.textAlign = 'center';
     g.fillText('Click a track to place the selected pattern here, or drag a sample onto it. Drag a clip\'s right edge to repeat it. Switch to Song to play your arrangement.', w / 2, TOP + LANES * LANE_H + 28);
