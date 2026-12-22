@@ -2,10 +2,10 @@ import { useRef, useState } from 'react';
 import { currentPattern, isInstrument, notesOf, padNoteKey, PATTERN_LENGTHS, patternTicks, STEP_TICKS, type DrumChannel, type InstrumentChannel } from '../../project/model';
 import { allPlaying, channelAudible, padAudible } from '../../project/audible';
 import { INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../../packs/builtin';
-import { addChannel, addInstrument, addStarterSet, deleteChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel, toggleMuteAll, togglePad } from '../channels';
+import { addChannel, addInstrument, addStarterSet, deleteChannel, duplicateChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel, toggleMuteAll, togglePad } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
-import { addDrumSound, clearPadInPattern, fillPadRow, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
+import { addDrumSound, duplicateDrumSound, clearPadInPattern, fillPadRow, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
 import { openMenu } from '../components/ContextMenu';
 import { Knob } from '../components/Knob';
 import { useFrame } from '../components/useFrame';
@@ -197,7 +197,7 @@ export function ChannelRack() {
   );
 }
 
-/** Right-click on a drum sound's name: fill its row, clear it, or remove it from the rack. */
+/** Right-click on a drum sound's name: fill its row, clear it, duplicate it, or remove it from the rack. */
 function padRowMenu(e: React.MouseEvent, pad: number, name: string): void {
   const row = e.currentTarget as HTMLElement;
   const p = history.get();
@@ -207,6 +207,7 @@ function padRowMenu(e: React.MouseEvent, pad: number, name: string): void {
   openMenu(e.clientX, e.clientY, [
     ...fillChoices(stepsPerBar).map((f) => ({ label: f.label, action: () => fillPadRow(pad, f.every, f.label) })),
     ...(hasSteps ? [{ label: 'Clear this row', action: () => clearPadInPattern(pad) }] : []),
+    { label: 'Duplicate', action: () => duplicateDrumSound(pad) },
     { label: 'Remove from rack', action: () => leaveRow({ currentTarget: row } as unknown as React.SyntheticEvent, () => removePadFromRack(pad)) },
   ], name);
 }
@@ -216,7 +217,7 @@ function RackName({ pad, name, selected, notes, fx }: { pad: number; name?: stri
   return (
     <button
       className={`rack-name${over ? ' drop' : ''}${name ? '' : ' missing'}${selected ? ' selected' : ''}`}
-      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click: fill the row (every bar, beat or 8th), clear it, or remove it. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
+      title={name ? `Click to preview and select ${name}. Double-click: piano roll (play it at any pitch). Right-click: fill the row (every bar, beat or 8th), clear, duplicate or remove it. Drop a sample or an effect here.` : 'This sample is missing. Import it again or load another sound.'}
       onPointerDown={(e) => { if (e.button === 0) { engine?.previewPad(pad, 0.85); selectPad(pad); } }}
       onDoubleClick={() => openPianoRoll(padNoteKey(pad))}
       onContextMenu={(e) => { e.preventDefault(); padRowMenu(e, pad, name ?? `Sound ${pad + 1}`); }}
@@ -288,6 +289,7 @@ function InstrumentRow({ ch, audible, pattern, selected }: { ch: InstrumentChann
     const row = e.currentTarget as HTMLElement;
     openMenu(e.clientX, e.clientY, [
       { label: 'Rename (F2)', action: () => setRenaming(true) },
+      { label: 'Duplicate', action: () => duplicateChannel(ch.id) },
       { label: 'Delete channel', action: () => leaveRow({ currentTarget: row } as unknown as React.SyntheticEvent, () => deleteChannel(ch.id)) },
     ], ch.name);
   };
@@ -309,7 +311,7 @@ function InstrumentRow({ ch, audible, pattern, selected }: { ch: InstrumentChann
             onClick={() => selectChannel(ch.id)}
             onDoubleClick={() => openPianoRoll(ch.id)}
             onContextMenu={menu}
-            title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click for rename and delete.`}
+            title={`${ch.name}${ch.presetName && ch.presetName !== ch.name ? ` (${ch.presetName})` : ''}. Click to select (your keyboard plays it), double-click for the piano roll, F2 to rename, right-click to rename, duplicate or delete.`}
             data-testid={`channel-name-${ch.id}`}
           >
             <Glyph name={channelIcon(ch)} size={13} />{ch.name}

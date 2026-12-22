@@ -313,6 +313,31 @@ await check('channel names stay in place while the steps scroll under them', asy
   await page.getByTestId('rack').evaluate((el) => { el.scrollLeft = 0; });
 });
 
+await check('duplicate a drum sound and an instrument from the rack', async () => {
+  const get = () => page.evaluate(() => window.__veyra.history.get());
+  const drumsOf = (p) => p.channels.find((c) => c.kind === 'drums');
+  const p0 = await get();
+  await page.getByTestId('rack-name-1').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  const p1 = await get();
+  const to = drumsOf(p1).pads.findIndex((x, i) => !x.hidden && drumsOf(p0).pads[i].hidden);
+  assert.ok(to > 0);
+  await page.getByTestId(`rack-name-${to + 1}`).waitFor();
+  assert.deepEqual(drumsOf(p1).pads[to], drumsOf(p1).pads[0]);
+  assert.deepEqual(p1.patterns[0].rows[to], p1.patterns[0].rows[0]);
+  const id = p1.channels.find((c) => c.kind === 'synth').id;
+  await page.getByTestId(`channel-name-${id}`).click({ button: 'right' });
+  await page.screenshot({ path: 'test-results/rack-duplicate.png' });
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  const p2 = await get();
+  assert.equal(p2.channels.length, p1.channels.length + 1);
+  await page.getByTestId(`channel-${p2.channels[p2.channels.findIndex((c) => c.id === id) + 1].id}`).waitFor();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await get()).channels, p0.channels);
+  await page.evaluate((k) => window.__veyra.setSession({ selectedChannel: k }), id);
+});
+
 await check('record: pad hits while playing land in the pattern', async () => {
   await page.getByRole('button', { name: 'Record' }).click();
   await page.keyboard.press('Space');

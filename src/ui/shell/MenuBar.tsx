@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { clearPadInPattern, removePadFromRack, copyClip, deleteClip, duplicateClip, loadPadSample, makeClipUnique, pasteClip, resetPadSound } from '../actions';
+import { clearPadInPattern, duplicateDrumSound, removePadFromRack, copyClip, deleteClip, duplicateClip, loadPadSample, makeClipUnique, pasteClip, resetPadSound } from '../actions';
 import { addChannelMenuAt } from '../sequencer/ChannelRack';
 import { Glyph, Icon, Logo } from '../components/icons';
 import { CREDITS } from './credits';
@@ -53,6 +53,7 @@ export function MenuBar() {
       return [
         { label: 'Load sample onto this drum sound...', run: () => loadPadSample(pad) },
         { label: 'Reset drum sound to the starter sound', run: () => resetPadSound(pad) },
+        { label: 'Duplicate drum sound', run: () => duplicateDrumSound(pad) },
         { label: 'Clear drum sound in this pattern', run: () => clearPadInPattern(pad) },
         { label: 'Remove drum sound from the rack', run: () => removePadFromRack(pad) },
       ];
