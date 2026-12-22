@@ -7,6 +7,7 @@ import { applyEq, applyShape, editEffects, effectsOf } from '../ui/shaping';
 import { describeProject, type SoundName } from './describe';
 import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
 import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
+import { listenTools } from './listen';
 import { ARRANGE_TOOL_NAMES, ArrangeError, arrangeTools, runArrangeTool } from './arrange';
 
 /**
@@ -85,7 +86,7 @@ export function aiTools(): Tool[] {
     },
     {
       name: 'set_mixer',
-      description: 'Mixer settings of a channel: volume in dB (-40..+3.8, 0 = unchanged level), pan (-1 left..1 right), mute, sends to the shared reverb and delay (0..1), and the compressor. For one drum sound only "level" (0..1) applies.',
+      description: 'Mixer settings of a channel: volume in dB (-40..+3.8, 0 = unchanged level), pan (-1 left..1 right), mute, sends to the shared reverb and delay (0..1), and the compressor. For one drum sound only "level" (0..1) applies. Target "master" sets the master fader (volume_db) and the master limiter.',
       input_schema: {
         type: 'object', additionalProperties: false, required: ['target'],
         properties: {
@@ -94,6 +95,7 @@ export function aiTools(): Tool[] {
           reverb_send: num('Reverb send', 0, 1), delay_send: num('Delay send', 0, 1),
           compressor_on: { type: 'boolean' }, compressor_threshold_db: num('Threshold', -40, 0), compressor_ratio: num('Ratio', 1, 20),
           level: num('Drum sound level', 0, 1),
+          limiter: { type: 'boolean', description: 'Master limiter on/off (target "master" only)' },
         },
       },
     },
@@ -126,6 +128,7 @@ export function aiTools(): Tool[] {
     },
     ...writingTools(),
     ...arrangeTools(),
+    ...listenTools(),
   ];
 }
 
@@ -234,6 +237,12 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
         return done(p, t, `removed ${EFFECT_SPECS[fx.type].name} from ${nameOf(t)}`, soundName);
       }
       case 'set_mixer': {
+        if (t === 'master') {
+          if (!isNum(input.volume_db) && typeof input.limiter !== 'boolean') throw new ToolError('For the master only volume_db and limiter can be set.');
+          if (isNum(input.volume_db)) p.master.volume = dbToFader(input.volume_db);
+          if (typeof input.limiter === 'boolean') p.master.limiter = input.limiter;
+          return { text: JSON.stringify({ ok: true, now: (describeProject(p, soundName) as { master: unknown }).master }), isError: false, change: 'master level' };
+        }
         const kind = targetKind(p, t);
         if (kind === 'pad') {
           if (!isNum(input.level)) throw new ToolError('For one drum sound only "level" can be set; use the drum channel ("drums") for its mixer strip.');
