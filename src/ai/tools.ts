@@ -8,6 +8,7 @@ import { describeProject, type SoundName } from './describe';
 import { isScaleId, ROOT_NAMES, SCALES } from '../project/scales';
 import { runWritingTool, WRITING_TOOL_NAMES, WritingError, writingTools } from './writing';
 import { listenTools } from './listen';
+import { tasteTools } from './taste';
 import { runVocalTool, VocalError, VOCAL_TOOL_NAMES, vocalTools } from './vocals';
 import { DesignError, DESIGN_TOOL_NAMES, designTools, runDesignTool } from './design';
 import { myPresets } from '../ui/myPresets';
@@ -134,6 +135,7 @@ export function aiTools(): Tool[] {
     ...designTools(),
     ...listenTools(),
     ...vocalTools(),
+    ...tasteTools(),
   ];
 }
 

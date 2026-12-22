@@ -1,6 +1,6 @@
 # Veyra status
 
-Last updated: 2026-12-22 (AI stage 6: vocals)
+Last updated: 2026-12-22 (AI stage 7: taste)
 
 ## Working now
 
@@ -60,3 +60,4 @@ Last updated: 2026-12-22 (AI stage 6: vocals)
 | Track channels (phase 5) | Each timeline track can have its own mixer channel (made when you arm it), so recordings and samples on it get EQ, compressor, effects, sends, pan and fader. Tracks without one still play straight to the master. Project format 10 |
 | Stereo fix (phase 5) | A stereo sound (your own sample on a pad, a stereo effect) no longer makes its channel 3 dB louder: channels pan with a balance that treats mono and stereo the same. Older projects with stereo effects can sound up to 3 dB quieter on those channels, which is the fix |
 | AI stage 6: vocals | `analyze_vocal` measures the recordings on a track's audio channel on this PC: loudness, peaks and clipping, background noise, rumble, boom, mud, presence, sibilance (s sounds), and how even the level is, with plain findings and suggested settings. `vocal_chain` builds the whole chain in one undo step: high-pass, EQ, compressor and the effects of a style (clean, warm, bright pop, rap, R&B airy, lo-fi, telephone). A Vocal chain button in the AI window does both, choosing a style that fits the song. Only numbers are sent, never audio. De-essing is a gentle fixed top cut, not a dynamic de-esser |
+| AI stage 7: taste | Veyra notes which AI replies you keep (Keep, or carrying on) and which you undo (Undo or Ctrl+Z), and anything you ask it to remember ("I like dark, short reverbs"; the AI saves these with `remember_preference`, or add them yourself). A short summary goes with each request so the AI leans your way. Taste button in the AI window: read everything, forget single lines, clear all, or switch learning off. Kept on this PC only (last 40 replies, 30 notes) |

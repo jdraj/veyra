@@ -1550,6 +1550,35 @@ await check('recording: arm a track, record the (fake) microphone, take lands on
   assert.equal(await page.evaluate(() => window.__veyra.session.armedTrack), null);
 });
 
+await check('AI taste: Keep is remembered, notes can be added, and both go with the next request', async () => {
+  await page.getByTestId('ai-button').click();
+  await page.getByTestId('ai-window').waitFor();
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-taste').waitFor();
+  assert.match(await page.getByTestId('ai-taste-outcomes').textContent(), /Kept.*vocal chain/i);
+  await page.getByTestId('ai-taste-input').fill('I like dark, short reverbs');
+  await page.getByTestId('ai-taste-input').press('Enter');
+  assert.match(await page.getByTestId('ai-taste').textContent(), /dark, short reverbs/);
+  await page.screenshot({ path: 'test-results/ai-taste.png' });
+  await page.getByTestId('ai-taste-btn').click();
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [{ type: 'text', text: 'Sure.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } };
+    });
+  });
+  await page.getByTestId('ai-input').fill('what reverb would suit this?');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.waitForFunction(() => window.__aiRequests.length === 1);
+  const text = await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text);
+  assert.match(text, /<taste>[\s\S]*I like dark, short reverbs[\s\S]*kept[\s\S]*<\/taste>/);
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-taste-clear').click();
+  await page.getByTestId('ai-taste-btn').click();
+  await page.getByTestId('ai-button').click();
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

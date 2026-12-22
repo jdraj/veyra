@@ -5,6 +5,7 @@ import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
 import { vocalFocus, vocalPrompt } from '../../ai/vocals';
+import { clearTaste, removeNote, removeOutcome, setLearning, useTaste, addNote } from '../../ai/taste';
 import { AI_MODELS, aiAvailable, aiStore, askAi, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
 
@@ -49,6 +50,7 @@ export function AiPanel() {
   const [text, setText] = useState('');
   const [keyState, setKeyState] = useState<AiKeyStatus | null>(null);
   const [settings, setSettings] = useState(false);
+  const [tasteOpen, setTasteOpen] = useState(false);
   const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) !== 'off');
   const list = useRef<HTMLDivElement>(null);
   const elapsed = useElapsed(ai.startedAt);
@@ -93,11 +95,16 @@ export function AiPanel() {
         <button className={`ai-key-btn${settings ? ' on' : ''}`} aria-label="AI settings: API key and model" title="Your API key and model" onClick={() => setSettings((v) => !v)} disabled={!desktop} data-testid="ai-key-btn">
           <Glyph name="key" size={14} /><span>{keyState?.hasKey ? 'Key & model' : 'Add key'}</span>
         </button>
+        <button className={`ai-key-btn${tasteOpen ? ' on' : ''}`} title="What the AI has learned about your taste (kept on this PC)" onClick={() => setTasteOpen((v) => !v)} data-testid="ai-taste-btn">
+          <span>Taste</span>
+        </button>
       </>}
     >
       <div className="ai">
         {!aiAvailable() ? (
           <div className="ai-note">The AI assistant works in the Veyra desktop app, where your API key can be stored safely.</div>
+        ) : tasteOpen ? (
+          <TastePanel />
         ) : settings && desktop ? (
           <AiSettings state={keyState} model={model} setModel={setModel} fast={fast} setFast={setFast} onChange={(st, done) => { setKeyState(st); setModel((m) => usable(m, st)); if (done && st.hasKey) setSettings(false); }} />
         ) : (
@@ -212,6 +219,43 @@ function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
         <span><b>Fast replies</b>: the model thinks less before answering. Much quicker, and plenty for mixing moves. Turn off for tricky requests.</span>
       </label>
       <p className="ai-small">Auto picks a quick model for tweaks and a stronger one for writing music. Common moves (brighter, punchier, more space...) also have quick fix buttons that work instantly without any AI.</p>
+    </div>
+  );
+}
+
+/** Stage 7: what the AI has learned, on this PC. Every line can be deleted. */
+function TastePanel() {
+  const t = useTaste();
+  const [text, setText] = useState('');
+  const add = () => { if (addNote(text)) setText(''); };
+  return (
+    <div className="ai-settings" data-testid="ai-taste">
+      <label className="ai-fast">
+        <input type="checkbox" checked={t.learn} onChange={(e) => setLearning(e.target.checked)} data-testid="ai-taste-learn" />
+        <span><b>Learn my taste</b>: Veyra notes which AI changes you keep or undo, and what you ask it to remember, and sends a short summary with each request so the AI leans your way. The notes stay on this PC.</span>
+      </label>
+      <h4>Remembered</h4>
+      {t.notes.length ? (
+        <ul className="taste-list">
+          {t.notes.map((n) => <li key={n.id}><span>{n.text}</span><button className="link" onClick={() => removeNote(n.id)} aria-label={`Forget: ${n.text}`}>Forget</button></li>)}
+        </ul>
+      ) : <p className="ai-small">Nothing yet. Tell the AI things like "I like dark, short reverbs", or add one here.</p>}
+      <div className="ai-key">
+        <input value={text} placeholder="I like..." onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} aria-label="Something for the AI to remember" data-testid="ai-taste-input" />
+        <button className="btn on" disabled={!text.trim()} onClick={add}>Remember</button>
+      </div>
+      <h4>Kept and undone</h4>
+      {t.outcomes.length ? (
+        <ul className="taste-list" data-testid="ai-taste-outcomes">
+          {[...t.outcomes].reverse().map((o) => (
+            <li key={o.at}>
+              <span><b className={o.kept ? 'kept' : 'undone'}>{o.kept ? 'Kept' : 'Undid'}</b> "{o.request}": {o.changes.join('; ')}</span>
+              <button className="link" onClick={() => removeOutcome(o.at)} aria-label="Forget this">Forget</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="ai-small">Nothing yet. After an AI reply, press Keep or Undo.</p>}
+      {(t.notes.length > 0 || t.outcomes.length > 0) && <button className="btn small ghost" onClick={clearTaste} data-testid="ai-taste-clear">Clear everything</button>}
     </div>
   );
 }

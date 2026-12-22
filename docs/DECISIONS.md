@@ -451,3 +451,10 @@ as for pattern clips.
 - **Rumble is judged on its own.** Level, voicing and noise floor ignore the band under 80 Hz, so steady low hum doesn't look like loud singing.
 - **No dynamic de-esser yet.** Web Audio's compressor can't be keyed from the s band and has a fixed look-ahead delay, so a split-band de-esser would comb-filter. De-ess is a gentle high-shelf cut at 6.5 kHz instead, and the AI says so.
 - **Which recording.** The Vocal chain button works on the armed track's channel, else the selected sample's track, else the first audio channel with recordings.
+
+## 49. AI stage 7: learning your taste (22 Dec)
+
+- **Simple, visible notes, not a hidden model.** Taste is a list on this PC (localStorage `veyra.aiTaste.v1`): the request and change labels of the last 40 replies with kept or undone, plus up to 30 preferences in the user's words. The user sees exactly what is sent and can delete any line.
+- **What counts.** Keep or Undo on the bar; Ctrl+Z right after a reply counts as undone; any other edit counts as kept. Quick fixes aren't recorded (they are rules, not the AI's choices).
+- **What is sent.** Each request carries a `<taste>` block with the notes and the last 12 outcomes, so cost stays small. The system prompt tells the model to lean toward what was kept and away from what was undone, unless asked otherwise.
+- **Preferences from chat.** `remember_preference` saves a lasting preference when the user states one; it is not an undoable project change, so it is applied outside the undo step.
