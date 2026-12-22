@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { clearPadInPattern, removePadFromRack, copyClip, deleteClip, duplicateClip, loadPadSample, makeClipUnique, pasteClip, resetPadSound } from '../actions';
 import { addChannelMenuAt } from '../sequencer/ChannelRack';
 import { Glyph, Icon, Logo } from '../components/icons';
+import { CREDITS } from './credits';
 import { bridge } from '../platform';
 import { AUTOSAVE_FILE_MINUTES, engine, history, newProject, openProject, openRecentProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
 import { deleteChannel, duplicateChannel, openPianoRoll } from '../channels';
@@ -201,8 +202,13 @@ export function HelpDialog() {
           <>
             <div className="about-head"><Logo size={36} /><div><h2>Veyra</h2><p className="note">Flow of Sound. {version ? `Version ${version}.` : ''}</p></div></div>
             <p className="note" style={{ fontSize: 12 }}>
-              A music studio for making beats, melodies and full songs. Every built-in sound, instrument and pattern was made for Veyra and is free to use in your music.
+              A music studio for making beats, melodies and full songs. Every built-in sound, instrument and pattern is free to use in your music.
             </p>
+            <h3 className="credits-title">Recorded sounds</h3>
+            <ul className="credits note">
+              {CREDITS.map((c) => <li key={c.what}><b>{c.what}</b>: {c.who}. {c.licence}</li>)}
+            </ul>
+            <p className="note">Recordings were trimmed, tuned and evened out for Veyra. Everything else was made for Veyra.</p>
           </>
         ) : (
           <>

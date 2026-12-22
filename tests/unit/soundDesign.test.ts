@@ -124,7 +124,7 @@ describe('Indian instruments', () => {
       expect(d.every(Number.isFinite)).toBe(true);
       expect(Math.max(...d.map(Math.abs))).toBeGreaterThan(0.5);
     }
-    expect(INSTRUMENTS.filter((i) => i.category === 'World').map((i) => i.instrumentId)).toEqual(['sitar', 'bansuri']);
+    expect(INSTRUMENTS.filter((i) => i.category === 'World').map((i) => i.instrumentId)).toEqual(['kalimba', 'sitar', 'bansuri']);
   });
 
   it('ships tabla strokes in the Essentials kit', () => {

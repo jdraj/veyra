@@ -27,6 +27,7 @@ export async function renderOffline(project: Project, opts: OfflineOptions): Pro
   const engine = new Engine(ctx, project, opts.kit, false);
   engine.setMetronome(!!opts.metronome, 1);
   if (opts.mode) engine.patterns.mode = opts.mode;
+  await engine.loadInstruments();
   // The first parameter values need to be in place at time 0, not smoothed in.
   engine.scheduler.start(opts.startTick ?? 0, 0);
   engine.startAudioClipsAt(opts.startTick ?? 0, 0);

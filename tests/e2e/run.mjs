@@ -742,6 +742,50 @@ await check('piano roll follows the selected channel, including a drum sound', a
   await page.getByLabel('Close piano roll').click();
 });
 
+await check('recorded instruments: load, play in tune, and hold a note for as long as it lasts', async () => {
+  const got = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const out = {};
+    // [instrument, note, seconds held]
+    for (const [id, pitch, held] of [['piano', 57, 1.5], ['guitar-clean', 57, 1.5], ['strings', 69, 9], ['flute', 76, 9], ['bass-guitar', 33, 1]]) {
+      const p = v.createDefaultProject();
+      const ch = p.channels.find((c) => c.kind === 'synth');
+      p.channels = p.channels.map((c) => (c === ch ? { ...c, kind: 'sampled', instrumentId: id, params: { attack: 0.002, release: 0.2, tone: 20000 }, sends: { reverb: 0, delay: 0 } } : c));
+      p.tempo = 120;
+      p.patterns[0].steps = 96;
+      p.patterns[0].rows = p.patterns[0].rows.map(() => new Array(96).fill(0));
+      p.patterns[0].notes = { [ch.id]: [{ id: 'n1', pitch, start: 0, length: held * 2 * 960, velocity: 100 }] };
+      const buf = await v.renderOffline(p, { seconds: held + 1.5, musicSeconds: held, sampleRate: 48000, kit: v.kit });
+      const d = buf.getChannelData(0);
+      const rms = (at) => { let s = 0; const i0 = Math.round(at * 48000); for (let i = i0; i < i0 + 4800; i++) s += d[i] * d[i]; return Math.sqrt(s / 4800); };
+      // Pitch by autocorrelation over a few periods.
+      const f = 440 * 2 ** ((pitch - 69) / 12), P = 48000 / f, k = Math.max(1, Math.round(960 / P));
+      let best = -1, lag = 0;
+      for (let l = Math.floor(P * k * 0.97); l <= P * k * 1.03; l++) { let s = 0; for (let i = 14400; i < 22400; i++) s += d[i] * d[i + l]; if (s > best) { best = s; lag = l; } }
+      out[id] = { early: rms(0.4), late: rms(held - 0.2), after: rms(held + 1.2), cents: 1200 * Math.log2((P * k) / lag) };
+    }
+    return out;
+  });
+  console.log('   ', JSON.stringify(got, (k, x) => (typeof x === 'number' ? +x.toFixed(4) : x)));
+  for (const [id, g] of Object.entries(got)) {
+    assert.ok(g.early > 0.01, `${id} is silent`);
+    assert.ok(Math.abs(g.cents) < 25, `${id} is ${g.cents} cents out`);
+    assert.ok(g.after < g.early / 20, `${id} does not stop after its release`);
+  }
+  // 9 seconds is far longer than the recording, so a loop has to keep it going.
+  for (const id of ['strings', 'flute']) assert.ok(got[id].late > got[id].early / 4, `${id} faded while held`);
+});
+
+await check('recorded sounds are in the browser, and stand in for older ones', async () => {
+  await page.getByLabel('Search the browser').fill('recorded');
+  for (const key of ['inst/strings', 'inst/upright-piano', 'inst/tenor-sax', 'sound/rec-kick']) await page.getByTestId(key).first().waitFor();
+  await page.getByTestId('inst/strings').click();
+  await page.screenshot({ path: 'test-results/recorded-browser.png' });
+  await page.getByLabel('Search the browser').fill('');
+  const conga = await page.evaluate(() => { const s = window.__veyra.kit.sounds.get('conga'); return { url: s.url, kit: s.kitId }; });
+  assert.ok(conga.url.includes('veyra-recorded') && conga.kit === 'veyra-starter', JSON.stringify(conga));
+});
+
 await check('drag a preset from the browser onto the rack: the ghost sways and a channel is added', async () => {
   const before = await page.evaluate(() => window.__veyra.history.get().channels.length);
   await page.getByLabel('Search the browser').fill('nebula');

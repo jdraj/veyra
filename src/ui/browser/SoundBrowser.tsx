@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { ATMOSPHERE_SYNTHS, INSTRUMENTS, MORE_BEATS, STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
+import { ATMOSPHERE_SYNTHS, INSTRUMENT_CATEGORIES, INSTRUMENTS, MORE_BEATS, STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
 import { STARTER_SETS } from '../../packs/sets';
-import type { InstrumentPreset, PresetCategory, SynthPreset } from '../../packs/types';
-import { ESSENTIALS_KIT_ID, STARTER_KIT_ID, STARTER_PAD_ORDER } from '../../project/model';
+import type { PresetCategory, SynthPreset } from '../../packs/types';
+import { ESSENTIALS_KIT_ID, RECORDED_KIT_ID, STARTER_KIT_ID, STARTER_PAD_ORDER } from '../../project/model';
 import { addBeatSet, deleteSample, importSamples, pickAudioFiles } from '../actions';
 import { addInstrument, addStarterSet, loadSynthPreset } from '../channels';
+import { findRecorded } from '../../engine/instruments/recorded';
 import { beginDrag, type DragPayload } from '../components/drag';
 import { Glyph, Icon, type IconName } from '../components/icons';
 import { openMenu } from '../components/ContextMenu';
@@ -55,13 +56,12 @@ function loadOpen(): Set<string> {
 }
 
 const CATEGORY_ICONS: Record<string, IconName> = {
-  Kicks: 'kick', Snares: 'snare', Claps: 'clap', Hats: 'hat', '808s': 'bass', Percussion: 'perc', World: 'perc', FX: 'fx',
+  Kicks: 'kick', Snares: 'snare', Claps: 'clap', Hats: 'hat', Cymbals: 'hat', '808s': 'bass', Percussion: 'perc', World: 'perc', FX: 'fx',
   Bass: 'bass', Lead: 'wave', Pad: 'cloud', Pluck: 'note', Keys: 'keys', Atmosphere: 'cloud',
-  Piano: 'piano', Guitar: 'guitar', '808': 'bass',
+  Piano: 'piano', Guitar: 'guitar', '808': 'bass', Strings: 'note', 'Brass & wind': 'note', Mallets: 'keys',
 };
-const DRUM_CATEGORIES = ['Kicks', 'Snares', 'Claps', 'Hats', '808s', 'Percussion', 'World', 'FX'];
+const DRUM_CATEGORIES = ['Kicks', 'Snares', 'Claps', 'Hats', 'Cymbals', '808s', 'Percussion', 'World', 'FX'];
 const CATEGORY_ORDER: PresetCategory[] = ['Bass', 'Lead', 'Pad', 'Pluck', 'Keys'];
-const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar', 'Bass', '808', 'World'];
 
 function soundItem(id: string, name: string, meta?: string, extra = ''): Item {
   return {
@@ -103,7 +103,8 @@ function removeMenu(id: string, name: string) {
 function buildTree(library: UserSample[], mine: UserPresets): Group[] {
   const all = kit ? [...kit.sounds.values()] : [];
   const starter = all.filter((s) => s.kitId === STARTER_KIT_ID).sort((a, b) => STARTER_PAD_ORDER.indexOf(a.id) - STARTER_PAD_ORDER.indexOf(b.id));
-  const essentials = all.filter((s) => s.kitId === ESSENTIALS_KIT_ID);
+  // The real recordings first in each category.
+  const more = [...all.filter((s) => s.kitId === RECORDED_KIT_ID), ...all.filter((s) => s.kitId === ESSENTIALS_KIT_ID)];
   const starterName = kit?.manifest.name ?? 'Veyra Starter Kit';
   return [
     {
@@ -121,7 +122,7 @@ function buildTree(library: UserSample[], mine: UserPresets): Group[] {
       children: INSTRUMENT_CATEGORIES.map((cat) => ({
         key: `instruments/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
         items: INSTRUMENTS.filter((i) => i.category === cat).map((i) => ({
-          key: `inst/${i.id}`, label: i.name, search: `${i.name} ${cat} instrument sampled`,
+          key: `inst/${i.id}`, label: i.name, search: `${i.name} ${cat} instrument sampled ${findRecorded(i.instrumentId) ? 'recorded real acoustic' : ''}`,
           title: `Click to hear ${i.name}. Double-click, Add, or drag it onto the channel rack to add it as a channel.`,
           onClick: () => engine?.previewInstrument(i.instrumentId, i.params),
           onDoubleClick: () => addInstrument(i),
@@ -145,7 +146,7 @@ function buildTree(library: UserSample[], mine: UserPresets): Group[] {
       children: [
         ...DRUM_CATEGORIES.map((cat) => ({
           key: `drums/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
-          items: essentials.filter((s) => s.category === cat).map((s) => soundItem(s.id, s.name, undefined, `${cat} essentials`)),
+          items: more.filter((s) => s.category === cat).map((s) => (s.kitId === RECORDED_KIT_ID ? soundItem(s.id, s.name, 'Real', `${cat} recorded real acoustic`) : soundItem(s.id, s.name, undefined, `${cat} essentials`))),
         })).filter((g) => g.items.length),
         {
           key: 'drums/starter', label: starterName, icon: 'folder' as IconName,

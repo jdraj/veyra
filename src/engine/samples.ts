@@ -5,7 +5,8 @@ export interface KitManifest {
   name: string;
   version: number;
   license?: string;
-  sounds: { id: string; name: string; file: string; category?: string }[];
+  /** `replaces`: a recording that plays in place of an already loaded sound with this id, rather than being a new one. */
+  sounds: { id: string; name: string; file: string; category?: string; replaces?: boolean }[];
 }
 
 export interface LoadedSound {
@@ -31,8 +32,13 @@ export interface LoadedKit {
 /** Add another kit's sounds to an already loaded one. */
 export async function addKit(ctx: BaseAudioContext, into: LoadedKit, baseUrl: string): Promise<void> {
   const k = await loadKit(ctx, baseUrl);
-  into.kits.push(k.manifest);
-  for (const [id, s] of k.sounds) into.sounds.set(id, s);
+  const swaps = new Set(k.manifest.sounds.filter((s) => s.replaces).map((s) => s.id));
+  into.kits.push({ ...k.manifest, sounds: k.manifest.sounds.filter((s) => !s.replaces) });
+  for (const [id, s] of k.sounds) {
+    const old = into.sounds.get(id);
+    if (!swaps.has(id)) into.sounds.set(id, s);
+    else if (old) into.sounds.set(id, { ...old, url: s.url, buffer: s.buffer });
+  }
 }
 
 export function kitBaseUrl(kitId: string): string {

@@ -47,12 +47,18 @@ export const ATMOSPHERE_SYNTHS: SynthPresetPack = {
   ],
 };
 
-/** Built-in sampled instruments, with a few shapes of each. */
+/** The order instruments are grouped in, in the sidebar and the Add channel menu. */
+export const INSTRUMENT_CATEGORIES: InstrumentPreset['category'][] = ['Piano', 'Guitar', 'Bass', '808', 'Strings', 'Brass & wind', 'Mallets', 'World'];
+
+/** Built-in sampled instruments (most are real recordings), with a few shapes of each. */
 export const INSTRUMENTS: InstrumentPreset[] = [
   { id: 'grand-piano', name: 'Grand Piano', category: 'Piano', instrumentId: 'piano', params: { attack: 0.002, release: 0.5, tone: 18000 }, reverb: 0.15 },
   { id: 'soft-piano', name: 'Soft Piano', category: 'Piano', instrumentId: 'piano', params: { attack: 0.01, release: 0.9, tone: 3200 }, reverb: 0.3 },
+  { id: 'upright-piano', name: 'Upright Piano', category: 'Piano', instrumentId: 'upright-piano', params: { attack: 0.002, release: 0.45, tone: 16000 }, reverb: 0.12 },
+  { id: 'felt-piano', name: 'Felt Piano', category: 'Piano', instrumentId: 'upright-piano', params: { attack: 0.008, release: 0.8, tone: 2200 }, reverb: 0.3 },
   { id: 'electric-piano', name: 'Electric Piano', category: 'Piano', instrumentId: 'epiano', params: { attack: 0.002, release: 0.5, tone: 12000 }, reverb: 0.15 },
   { id: 'clean-guitar', name: 'Clean Guitar', category: 'Guitar', instrumentId: 'guitar-clean', params: { attack: 0.002, release: 0.4, tone: 14000 }, reverb: 0.2 },
+  { id: 'jazz-guitar', name: 'Jazz Guitar', category: 'Guitar', instrumentId: 'guitar-jazz', params: { attack: 0.002, release: 0.4, tone: 12000 }, reverb: 0.2 },
   { id: 'driven-guitar', name: 'Driven Guitar', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.002, release: 0.3, tone: 12000 }, reverb: 0.15 },
   { id: 'dark-drive', name: 'Dark Drive', category: 'Guitar', instrumentId: 'guitar-drive', params: { attack: 0.004, release: 0.4, tone: 2400 }, reverb: 0.2 },
   { id: 'lead-guitar', name: 'Lead Guitar', category: 'Guitar', instrumentId: 'guitar-lead', params: { attack: 0.002, release: 0.5, tone: 12000 }, reverb: 0.25 },
@@ -61,8 +67,23 @@ export const INSTRUMENTS: InstrumentPreset[] = [
     { type: 'reverb', params: { size: 3, lowcut: 300, mix: 0.25 } },
   ] },
   { id: 'bass-guitar', name: 'Bass Guitar', category: 'Bass', instrumentId: 'bass-guitar', params: { attack: 0.002, release: 0.2, tone: 9000 }, reverb: 0 },
+  { id: 'bass-pick', name: 'Picked Bass', category: 'Bass', instrumentId: 'bass-pick', params: { attack: 0.002, release: 0.2, tone: 12000 }, reverb: 0 },
+  { id: 'double-bass', name: 'Double Bass', category: 'Bass', instrumentId: 'double-bass', params: { attack: 0.002, release: 0.3, tone: 12000 }, reverb: 0.08 },
   { id: '808-bass', name: '808 Bass', category: '808', instrumentId: '808', params: { attack: 0.001, release: 0.12, tone: 20000 }, reverb: 0 },
   { id: '808-dist', name: '808 Distorted', category: '808', instrumentId: '808-dist', params: { attack: 0.001, release: 0.12, tone: 9000 }, reverb: 0 },
+  { id: 'strings', name: 'String Section', category: 'Strings', instrumentId: 'strings', params: { attack: 0.02, release: 0.6, tone: 18000 }, reverb: 0.3 },
+  { id: 'slow-strings', name: 'Slow Strings', category: 'Strings', instrumentId: 'strings', params: { attack: 0.45, release: 1.4, tone: 9000 }, reverb: 0.45 },
+  { id: 'solo-violin', name: 'Solo Violin', category: 'Strings', instrumentId: 'violin', params: { attack: 0.01, release: 0.4, tone: 18000 }, reverb: 0.3 },
+  { id: 'harp', name: 'Harp', category: 'Strings', instrumentId: 'harp', params: { attack: 0.002, release: 1.2, tone: 18000 }, reverb: 0.3 },
+  { id: 'trumpet', name: 'Trumpet', category: 'Brass & wind', instrumentId: 'trumpet', params: { attack: 0.005, release: 0.2, tone: 18000 }, reverb: 0.2 },
+  { id: 'french-horn', name: 'French Horn', category: 'Brass & wind', instrumentId: 'horn', params: { attack: 0.01, release: 0.35, tone: 14000 }, reverb: 0.3 },
+  { id: 'tenor-sax', name: 'Tenor Sax', category: 'Brass & wind', instrumentId: 'sax', params: { attack: 0.005, release: 0.2, tone: 18000 }, reverb: 0.2 },
+  { id: 'flute', name: 'Flute', category: 'Brass & wind', instrumentId: 'flute', params: { attack: 0.01, release: 0.25, tone: 18000 }, reverb: 0.25 },
+  { id: 'pipe-organ', name: 'Pipe Organ', category: 'Brass & wind', instrumentId: 'organ', params: { attack: 0.01, release: 0.4, tone: 18000 }, reverb: 0.35 },
+  { id: 'vibraphone', name: 'Vibraphone', category: 'Mallets', instrumentId: 'vibraphone', params: { attack: 0.002, release: 1, tone: 18000 }, reverb: 0.25 },
+  { id: 'marimba', name: 'Marimba', category: 'Mallets', instrumentId: 'marimba', params: { attack: 0.001, release: 0.6, tone: 18000 }, reverb: 0.2 },
+  { id: 'glockenspiel', name: 'Glockenspiel', category: 'Mallets', instrumentId: 'glockenspiel', params: { attack: 0.001, release: 1.2, tone: 20000 }, reverb: 0.3 },
+  { id: 'kalimba', name: 'Kalimba', category: 'World', instrumentId: 'kalimba', params: { attack: 0.001, release: 0.8, tone: 18000 }, reverb: 0.2 },
   { id: 'sitar', name: 'Sitar', category: 'World', instrumentId: 'sitar', params: { attack: 0.002, release: 0.8, tone: 16000 }, reverb: 0.25 },
   { id: 'bansuri', name: 'Bansuri Flute', category: 'World', instrumentId: 'bansuri', params: { attack: 0.03, release: 0.35, tone: 14000 }, reverb: 0.3 },
 ];

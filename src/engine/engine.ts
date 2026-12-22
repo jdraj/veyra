@@ -4,6 +4,7 @@ import { InsertChain } from './mixer/inserts';
 import { DrumSampler } from './instruments/sampler';
 import { PolySynth } from './instruments/synth';
 import { MultiSampler } from './instruments/multisampler';
+import { instrumentInfo } from './instruments/recorded';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
 import { WorkerClock } from './scheduler/clock';
 import { MetronomeSource, type ClickEvent } from './transport/metronome';
@@ -59,6 +60,8 @@ export class Engine {
   private readonly sends: { reverb: AudioNode; delay: AudioNode };
   /** Which channel your keyboard plays: an instrument channel id or `drums:<pad>`. */
   private liveKey = '';
+  /** Counts instrument previews, so one that loads late does not play over a newer one. */
+  private previewCount = 0;
   private readonly livePads = new Map<number, (t: number) => void>();
   private readonly clickOut: GainNode;
   private readonly previewOut: GainNode;
@@ -177,7 +180,7 @@ export class Engine {
       inst?.dispose();
       const created = ch.kind === 'synth'
         ? new PolySynth(this.ctx, strip.input, ch.synth)
-        : new MultiSampler(this.ctx, strip.input, ch.instrumentId, ch.params);
+        : new MultiSampler(this.ctx, strip.input, ch.instrumentId, ch.params, this.live);
       this.instruments.set(ch.id, created);
       // Render the samples this channel's notes need now, rather than on the first note.
       if (created instanceof MultiSampler && this.live) {
@@ -191,15 +194,15 @@ export class Engine {
     }
   }
 
-  /** Render the samples a project's notes need ahead of time (export, first play). */
-  warmInstruments(): void {
-    for (const ch of this.project.channels) {
+  /** Get the samples a project's notes need ready ahead of time (export, mix checks). */
+  async loadInstruments(): Promise<void> {
+    await Promise.all(this.project.channels.map((ch) => {
       const inst = this.instruments.get(ch.id);
-      if (!(inst instanceof MultiSampler)) continue;
+      if (!(inst instanceof MultiSampler)) return undefined;
       const pitches = new Set<number>();
       for (const pat of this.project.patterns) for (const n of pat.notes[ch.id] ?? []) pitches.add(n.pitch);
-      inst.warm(pitches);
-    }
+      return inst.load(pitches);
+    }));
   }
 
   /** Which channel your keyboard plays (an instrument channel id, or `drums:<pad>`). */
@@ -432,10 +435,16 @@ export class Engine {
   previewInstrument(instrumentId: string, params: SampledParams = defaultSampled()): void {
     this.resume();
     const inst = new MultiSampler(this.ctx, this.previewOut, instrumentId, params);
-    const t = this.ctx.currentTime + 0.03;
-    const low = instrumentId === 'bass-guitar';
-    const notes = low ? [36, 43, 48] : [60, 64, 67, 72];
-    notes.forEach((n, i) => inst.playNote(n, 0.75, t + i * 0.09, t + 1.4));
+    const { low, high } = instrumentInfo(instrumentId);
+    // A chord in the instrument's own range: basses low, bells high.
+    const up = 12 * Math.max(0, Math.ceil((low + 4 - 60) / 12));
+    const notes = high <= 66 ? [36, 43, 48] : [60, 64, 67, 72].map((n) => n + up);
+    const mine = ++this.previewCount;
+    void inst.load(notes).then(() => {
+      if (mine !== this.previewCount) return; // something else was clicked while this loaded
+      const t = this.ctx.currentTime + 0.03;
+      notes.forEach((n, i) => inst.playNote(n, 0.75, t + i * 0.09, t + 1.4));
+    });
   }
 
   // ---------- information ----------

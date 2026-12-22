@@ -311,6 +311,8 @@ export interface Project {
 
 export const STARTER_KIT_ID = 'veyra-starter';
 export const ESSENTIALS_KIT_ID = 'veyra-essentials';
+/** Recordings of real drums and percussion; some of them take the place of older synthesised sounds. */
+export const RECORDED_KIT_ID = 'veyra-recorded';
 export const STARTER_PAD_ORDER = [
   'kick', 'snare', 'clap', 'hat-closed', '808', 'rim', 'hat-open', 'crash',
   'tom-low', 'tom-mid', 'tom-high', 'shaker', 'cowbell', 'snap', 'conga', 'zap',

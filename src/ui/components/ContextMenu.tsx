@@ -1,6 +1,7 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useSyncExternalStore } from 'react';
 
-export interface MenuItem { label: string; action: () => void }
+/** `section`: a small heading above this item, starting a new group. */
+export interface MenuItem { label: string; action: () => void; section?: string }
 interface MenuState { x: number; y: number; title?: string; items: MenuItem[] }
 
 let current: MenuState | null = null;
@@ -28,12 +29,17 @@ export function ContextMenuHost() {
   }, [menu]);
   if (!menu) return null;
   const x = Math.min(menu.x, window.innerWidth - 200);
-  const y = Math.min(menu.y, window.innerHeight - 40 - menu.items.length * 30);
+  // Long menus slide up to fit, and scroll if they are taller than the window.
+  const tall = menu.items.reduce((h, it) => h + 30 + (it.section ? 30 : 0), 40);
+  const y = Math.max(8, Math.min(menu.y, window.innerHeight - tall));
   return (
     <div className="menu" style={{ left: x, top: y }} onPointerDown={(e) => e.stopPropagation()} role="menu">
       {menu.title && <div className="title">{menu.title}</div>}
       {menu.items.map((it) => (
-        <button key={it.label} role="menuitem" onClick={() => { closeMenu(); it.action(); }}>{it.label}</button>
+        <Fragment key={it.label}>
+          {it.section && <div className="title">{it.section}</div>}
+          <button role="menuitem" onClick={() => { closeMenu(); it.action(); }}>{it.label}</button>
+        </Fragment>
       ))}
     </div>
   );
