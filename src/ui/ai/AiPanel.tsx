@@ -5,6 +5,7 @@ import { bridge, type AiKeyStatus, type AiProvider } from '../platform';
 import { activeKey, kit, setSession, toast, useProject, useSession } from '../state';
 import { focusName } from '../../ai/describe';
 import { vocalFocus, vocalPrompt } from '../../ai/vocals';
+import { setCoach, useCoach } from '../../ai/coach';
 import { clearTaste, removeNote, removeOutcome, setLearning, useTaste, addNote } from '../../ai/taste';
 import { AI_MODELS, aiAvailable, aiStore, askAi, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
@@ -51,6 +52,7 @@ export function AiPanel() {
   const [keyState, setKeyState] = useState<AiKeyStatus | null>(null);
   const [settings, setSettings] = useState(false);
   const [tasteOpen, setTasteOpen] = useState(false);
+  const coach = useCoach();
   const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) !== 'off');
   const list = useRef<HTMLDivElement>(null);
   const elapsed = useElapsed(ai.startedAt);
@@ -92,8 +94,11 @@ export function AiPanel() {
           </button>
           <button className={scope === 'song' ? 'on' : ''} aria-pressed={scope === 'song'} onClick={() => setScope('song')}>Whole song</button>
         </div>
-        <button className={`ai-key-btn${settings ? ' on' : ''}`} aria-label="AI settings: API key and model" title="Your API key and model" onClick={() => setSettings((v) => !v)} disabled={!desktop} data-testid="ai-key-btn">
-          <Glyph name="key" size={14} /><span>{keyState?.hasKey ? 'Key & model' : 'Add key'}</span>
+        <button className={`ai-key-btn${settings ? ' on' : ''}`} aria-label="AI settings: API key and model" title={keyState?.hasKey ? 'API key and model' : 'Add an API key'} onClick={() => setSettings((v) => !v)} disabled={!desktop} data-testid="ai-key-btn">
+          <Glyph name="key" size={14} />
+        </button>
+        <button className={`ai-key-btn${coach ? ' on' : ''}`} aria-pressed={coach} title={coach ? 'Coach mode is on: every change comes with a short lesson on why. Click to turn off.' : 'Coach mode: explain the theory and mixing ideas behind each change'} onClick={() => setCoach(!coach)} data-testid="ai-coach-btn">
+          <span>Coach</span>
         </button>
         <button className={`ai-key-btn${tasteOpen ? ' on' : ''}`} title="What the AI has learned about your taste (kept on this PC)" onClick={() => setTasteOpen((v) => !v)} data-testid="ai-taste-btn">
           <span>Taste</span>
@@ -120,7 +125,13 @@ export function AiPanel() {
                 <div key={i} className={`ai-msg ${m.role}`}>
                   {m.text}
                   {!!m.changes?.length && <ul className="ai-changes">{m.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
-                  <button className="ai-copy" title="Copy this message" aria-label="Copy message" onClick={() => copyText([m.text, ...(m.changes ?? []).map((c) => `- ${c}`)].join('\n'))}>Copy</button>
+                  {!!m.lessons?.length && (
+                    <div className="ai-lessons" data-testid="ai-lessons">
+                      <div className="ai-lessons-title">Why</div>
+                      <ul>{m.lessons.map((l) => <li key={l}>{l}</li>)}</ul>
+                    </div>
+                  )}
+                  <button className="ai-copy" title="Copy this message" aria-label="Copy message" onClick={() => copyText([m.text, ...(m.changes ?? []).map((c) => `- ${c}`), ...(m.lessons ?? []).map((l) => `Why: ${l}`)].join('\n'))}>Copy</button>
                 </div>
               ))}
               {ai.busy && (
@@ -153,7 +164,7 @@ export function AiPanel() {
             <div className="ai-input">
               <textarea
                 value={text}
-                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Use a quick fix above, or press Add key to add an API key'}
+                placeholder={ready ? (focus ? `Ask about ${focusLabel}...` : 'Ask about the whole song...') : 'Use a quick fix above, or press the key button to add an API key'}
                 disabled={!aiAvailable()}
                 rows={2}
                 aria-label="Message to the AI assistant"

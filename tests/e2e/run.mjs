@@ -1579,6 +1579,35 @@ await check('AI taste: Keep is remembered, notes can be added, and both go with 
   await page.getByTestId('ai-button').click();
 });
 
+await check('AI coach mode: quick fixes and AI replies come with short lessons', async () => {
+  await page.getByTestId('ai-button').click();
+  await page.getByTestId('ai-window').waitFor();
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [{ type: 'text', text: 'Try A minor: it shares every note with C major.\n\nCoach notes:\n- Relative minor: every major key has a minor key with the same notes, three semitones down.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } };
+    });
+  });
+  await page.getByTestId('ai-coach-btn').click();
+  assert.equal(await page.getByTestId('ai-coach-btn').getAttribute('aria-pressed'), 'true');
+  await page.getByTestId('ai-quick').getByRole('button', { name: 'Brighter' }).click();
+  await page.getByTestId('ai-lessons').last().waitFor();
+  assert.match(await page.getByTestId('ai-lessons').last().textContent(), /high-shelf/i);
+  await page.getByTestId('ai-keep').click();
+  await page.getByTestId('ai-input').fill('what key would sound sadder?');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.waitForFunction(() => window.__aiRequests.length === 1);
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /Coach mode is on/);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="ai-lessons"]').length >= 2);
+  const last = page.locator('.ai-msg.assistant').last();
+  assert.match(await last.textContent(), /Relative minor/);
+  assert.doesNotMatch(await last.textContent(), /Coach notes:/);
+  await page.screenshot({ path: 'test-results/ai-coach.png' });
+  await page.getByTestId('ai-coach-btn').click();
+  await page.getByTestId('ai-button').click();
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

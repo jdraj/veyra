@@ -458,3 +458,10 @@ as for pattern clips.
 - **What counts.** Keep or Undo on the bar; Ctrl+Z right after a reply counts as undone; any other edit counts as kept. Quick fixes aren't recorded (they are rules, not the AI's choices).
 - **What is sent.** Each request carries a `<taste>` block with the notes and the last 12 outcomes, so cost stays small. The system prompt tells the model to lean toward what was kept and away from what was undone, unless asked otherwise.
 - **Preferences from chat.** `remember_preference` saves a lasting preference when the user states one; it is not an undoable project change, so it is applied outside the undo step.
+
+## 50. AI stage 8: coach mode (22 Dec)
+
+- **Lessons ride along with the answer.** With coach mode on, each request asks the model to finish with a "Coach notes:" list (at most 4 lines, each naming the idea). Veyra splits those lines off and shows them in a Why box under the changes; the answer itself stays short. No extra round trip.
+- **Quick fixes teach offline.** Each quick fix has a fixed lesson written in coach.ts, so coach mode works without a key or internet.
+- **The instruction goes in the request, not the system prompt**, so turning coach mode on or off doesn't change the cached system prompt.
+- **The key button is now just a key icon** (with a tooltip), as Jai asked in PR 21's list, to make room for Coach and Taste in the window's title bar.

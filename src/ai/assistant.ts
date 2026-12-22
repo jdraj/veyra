@@ -5,6 +5,7 @@ import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
 import { analyzeMix, LISTEN_TOOL, type Renderer } from './listen';
 import { channelAudio, measureVocal, VOCAL_LISTEN_TOOL } from './vocals';
+import { COACH_INSTRUCTION, coachOn, QUICK_LESSONS, splitLessons } from './coach';
 import { recordOutcome, runTasteTool, TASTE_TOOL_NAMES, tasteSummary } from './taste';
 import { renderOffline } from '../engine/render/offline';
 import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
@@ -89,6 +90,8 @@ export interface ChatItem {
   text: string;
   /** What the assistant changed while answering this. */
   changes?: string[];
+  /** Coach mode: the ideas behind it, one short lesson each. */
+  lessons?: string[];
 }
 
 export interface AiState {
@@ -181,7 +184,7 @@ export function quickFix(id: QuickFixId, focus: string | null, said?: string, am
   const changed = changes.length > 0 && history.lastMergeKey === key;
   if (changed) {
     relabel(key, changes);
-    items.push({ role: 'assistant', text: `${fix.label}${amount > 1 ? " (a lot)" : amount < 1 ? " (a bit)" : ""}: done instantly, without the AI.`, changes });
+    items.push({ role: 'assistant', text: `${fix.label}${amount > 1 ? " (a lot)" : amount < 1 ? " (a bit)" : ""}: done instantly, without the AI.`, changes, ...(coachOn() ? { lessons: [QUICK_LESSONS[id]] } : {}) });
   } else {
     items.push({ role: 'assistant', text: `${fix.label} is already as far as the quick fix goes here. Ask the AI for something more specific.` });
   }
@@ -210,7 +213,7 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
   const focusLine = target ? `Focus: ${focusName(p0, target, soundName)} (target "${target}")` : 'Focus: Whole song';
   const modeLine = `Veyra is in ${session.playMode === 'song' ? 'Song' : 'Pattern'} mode.`;
   const taste = tasteSummary();
-  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${taste ? `<taste>\n${taste}\n</taste>\n` : ''}${focusLine}\n${modeLine}\n\n${q}` };
+  const ask = { type: 'text' as const, text: `<project>${JSON.stringify(describeProject(p0, soundName))}</project>\n${taste ? `<taste>\n${taste}\n</taste>\n` : ''}${focusLine}\n${modeLine}\n${coachOn() ? `${COACH_INSTRUCTION}\n` : ''}\n${q}` };
   // A reply that finished early (see below) leaves its tool results waiting: the new question joins them.
   const last = conversation.at(-1);
   if (last?.role === 'user' && Array.isArray(last.content)) last.content = [...last.content, ask];
@@ -284,7 +287,10 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
     if (hasOpenToolCall() || conversation.at(-1)?.role === 'user') conversation = trimToLastAnswer();
   }
   const items = [...state.items];
-  if (answer || changes.length) items.push({ role: 'assistant', text: answer || 'Done.', changes });
+  if (answer || changes.length) {
+    const { text: said, lessons } = splitLessons(answer);
+    items.push({ role: 'assistant', text: said || 'Done.', changes, ...(lessons.length ? { lessons } : {}) });
+  }
   if (error) items.push({ role: 'error', text: error });
   const changed = history.lastMergeKey === key;
   if (changed) relabel(key, changes);
