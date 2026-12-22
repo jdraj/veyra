@@ -382,3 +382,11 @@ as for pattern clips.
 - **Auto models** are resolved in the window per question by a keyword test for music writing (beat, melody, chords, pattern, write...). The stored model key moved to `veyra.aiModel.v2` so everyone starts on Auto once; any model can still be picked.
 - **Quick fix amounts**: "a bit", "slightly", "a little" halve the move; "a lot", "much", "way", "very" double it. The buttons always do one normal step.
 
+## 41. AI stage 2: better music writing
+
+- **Selection without ids in the prompt**: the piano roll publishes its selected note ids to the writing tools (setWritingContext); the summary shows those notes under selected_notes_by_target, and edit_notes takes which: selected / all / range. The model never has to copy note ids.
+- **Variations** are a copy of the pattern (set_pattern duplicate) the AI then changes, so the original stays. **Fills** use set_drum_steps from_step, which writes only those steps.
+- **Humanise** varies velocity on steps and notes, and timing on notes only, because drum steps are grid positions with no offset.
+- **Drum sounds** offered to the AI are the loaded kits' sounds (not imported samples); the tool is left out when no kit is loaded. It prefers empty or hidden rows.
+- **Preview** is the existing Keep / Undo bar: changes are already audible before keeping, so no separate preview mode was added.
+

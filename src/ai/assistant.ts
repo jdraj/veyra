@@ -4,6 +4,7 @@ import { bridge } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
 import { QUICK_FIXES, matchQuickFix, runQuickFix, worksSongWide, type QuickFixId } from './quick';
+import { setWritingContext } from './writing';
 
 /**
  * The AI assistant: one chat for the whole app that knows what you are
@@ -64,6 +65,7 @@ How to work:
 - Each user message starts with the current project summary and the focus. The focus is the sound or channel the user has selected; "Whole song" means the whole project. Work on the focus unless the user names something else or the problem clearly sits elsewhere (for example, a muddy bass is often fixed by cutting the kick or pads too). Say so when you change something outside the focus.
 - Only write or change notes, drum steps and patterns when the user asks for music (a beat, a groove, a melody, chords, a bass line, a part for an instrument). A request about how something sounds ("punchier", "too bright") never changes notes or steps.
 - When writing music: if the current pattern already has drum steps or notes the user made, start a new pattern with set_pattern (new_pattern: true) unless they asked to change the current one. Use the song's key and tempo (set them first if the user names a style that needs others), stay in the key, and write idiomatic parts for the style with sensible octaves (bass around C1 to C3, chords around C3 to C5, melodies around C4 to C6). Add an instrument with add_instrument only if no existing channel fits. Program each drum sound's row with set_drum_steps and each part with one write_notes call, all in the same reply. Afterwards, say what you wrote in plain words (chords, rhythm), and if Veyra is in Song mode, tell the user to switch to Pattern mode or place the pattern on the timeline to hear it.
+- To change existing music use edit_notes (transpose, shift, velocity, length, delete) rather than rewriting it. "These notes" or "this melody" means the notes in selected_notes_by_target when there are any. For a variation, copy the pattern first (set_pattern duplicate: true) and change the copy. For a fill, write just the last steps with set_drum_steps from_step. humanize makes a programmed part feel played. Use set_drum_sound to bring in a sound the style needs (shaker, rim, tambourine) on an empty row.
 - You cannot arrange the song timeline. If asked, say so and suggest how.
 - Make musical, moderate changes that match what was asked, the way an experienced producer would. Prefer a few well-chosen moves over many small ones. Don't change things nobody asked about.
 - You cannot hear the audio. You reason from the settings. Be honest about that when it matters, and ask the user to listen and tell you how it sounds.
@@ -202,6 +204,8 @@ export async function askAi(text: string, focus: string | null, chosen: AiModel,
   let error: string | null = null;
   set({ busy: true, items: [...state.items, { role: 'user', text: q }], live: [], pending: null, startedAt: Date.now(), step: 0, draft: '', answering: modelName(model) });
 
+  // The drum sounds the AI may put on a row: the kits' own, not your imported samples.
+  setWritingContext({ drumSounds: kit ? [...kit.sounds.values()].filter((x) => x.kitId).map((x) => ({ id: x.id, name: x.name, category: x.category })) : [] });
   const tools = aiTools();
   const nameOf = (t: string) => focusName(history.get(), t, soundName);
   try {

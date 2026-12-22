@@ -8,6 +8,7 @@ import { useFrame } from '../components/useFrame';
 import { engine, history, noteOffLive, noteOnLive, setSession, toast, useActiveKey, useProject, useSession } from '../state';
 import { copyNotes, pasteStart, placeClip, type NoteClip } from '../../project/noteClipboard';
 import { Glyph } from '../components/icons';
+import { setWritingContext } from '../../ai/writing';
 
 /**
  * The piano roll: the synth notes of the selected pattern.
@@ -64,6 +65,9 @@ export function PianoRoll() {
   const keysCanvas = useRef<HTMLCanvasElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The AI assistant can work on just the selected notes.
+  useEffect(() => { setWritingContext({ selectedNoteIds: [...selected] }); }, [selected]);
+  useEffect(() => () => setWritingContext({ selectedNoteIds: [] }), []);
   const [hoverPitch, setHoverPitch] = useState<number | null>(null);
   const [tool, setTool] = useState<'draw' | 'select'>('draw');
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);

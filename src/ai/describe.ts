@@ -1,6 +1,6 @@
 import { faderToDb, findChannel, padOfKey, PAD_ENV_DEFAULT, currentPattern, notesOf, padNoteKey, type Channel, type Project } from '../project/model';
 import { EFFECT_SPECS, type Effect } from '../project/effects';
-import { notesSummary, rowString } from './writing';
+import { notesSummary, rowString, writingContext } from './writing';
 
 /**
  * What the AI assistant is told about the project: every channel and drum
@@ -103,9 +103,17 @@ function currentPatternSummary(p: Project) {
   pat.rows.forEach((row, i) => { if (row.some((v) => v > 0)) drum_steps[padNoteKey(i)] = rowString(row); });
   const notes: Record<string, (string | number)[][]> = {};
   for (const [key, list] of Object.entries(pat.notes)) if (list.length) notes[key] = notesSummary(list);
+  // Notes the user selected in the piano roll: "these notes" means them.
+  const sel = new Set(writingContext().selectedNoteIds);
+  const selected: Record<string, (string | number)[][]> = {};
+  if (sel.size) for (const [key, list] of Object.entries(pat.notes)) {
+    const picked = list.filter((n) => sel.has(n.id));
+    if (picked.length) selected[key] = notesSummary(picked);
+  }
   return {
     name: pat.name, steps: pat.steps, beats: pat.steps / 4, swing: pat.swing,
     drum_steps, notes_by_target: notes,
+    ...(Object.keys(selected).length ? { selected_notes_by_target: selected } : {}),
     format: 'drum_steps: one character per 16th step (X accent, x hit, o ghost, - rest). notes: [pitch, start beat, length in beats, velocity].',
   };
 }
