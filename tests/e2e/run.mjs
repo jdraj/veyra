@@ -1220,6 +1220,37 @@ await check('AI assistant: works on the focused sound through Veyra tools; one u
   await page.getByTestId('ai-undo').click();
   assert.equal(await page.evaluate(() => window.__veyra.history.get().patterns.length), patternsBefore, 'one undo takes it all back');
   assert.ok(!(await page.evaluate(() => window.__veyra.history.get().channels.some((c) => c.name === 'Country Guitar'))));
+
+  // Editing just the notes selected in the piano roll.
+  await page.evaluate(() => {
+    window.__veyra.history.apply('test notes', (p) => {
+      const pat = p.patterns.find((x) => x.id === p.currentPatternId);
+      pat.notes.synth = [
+        { id: 'sel1', pitch: 60, start: 0, length: 480, velocity: 100 },
+        { id: 'sel2', pitch: 64, start: 960, length: 480, velocity: 100 },
+      ];
+    });
+    window.__veyra.setSession({ selectedChannel: 'synth', pianoOpen: true });
+  });
+  await page.getByTestId('piano-roll').focus();
+  await page.keyboard.press('Control+a');
+  await page.evaluate(() => {
+    window.__aiRequests = [];
+    window.__veyraAi.setAiTransport(async (req) => {
+      window.__aiRequests.push(JSON.parse(JSON.stringify(req)));
+      return { ok: true, message: { content: [
+        { type: 'text', text: 'Moved your selected notes up an octave.' },
+        { type: 'tool_use', id: 'e1', name: 'edit_notes', input: { target: 'synth', which: 'selected', transpose_semitones: 12 } },
+      ], stop_reason: 'tool_use', usage: { input_tokens: 2000, output_tokens: 50 } } };
+    });
+  });
+  await page.getByTestId('ai-input').fill('move these notes up an octave');
+  await page.getByTestId('ai-input').press('Enter');
+  await page.getByTestId('ai-pending').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__veyra.history.get().patterns.find((x) => x.id === window.__veyra.history.get().currentPatternId).notes.synth.map((n) => n.pitch)), [72, 76]);
+  assert.match(await page.evaluate(() => window.__aiRequests[0].messages.at(-1).content.at(-1).text), /selected_notes_by_target/);
+  await page.evaluate(() => window.__veyra.setSession({ pianoOpen: false }));
+  await page.getByTestId('ai-keep').click();
   await page.evaluate(() => window.__veyra.setSession({ aiOpen: false }));
   await page.evaluate(() => window.__veyraAi.setAiTransport(null));
 });
