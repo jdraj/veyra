@@ -7,7 +7,7 @@ import { focusName } from '../../ai/describe';
 import { vocalFocus, vocalPrompt } from '../../ai/vocals';
 import { setCoach, useCoach } from '../../ai/coach';
 import { clearTaste, removeNote, removeOutcome, setLearning, useTaste, addNote } from '../../ai/taste';
-import { AI_MODELS, aiAvailable, aiStore, askAi, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
+import { AI_MODELS, aiAvailable, aiStore, askAi, autoModel, modelName, MIX_CHECK_PROMPT, clearChat, keepAi, providerOf, quickFix, stopAi, undoAi, type AiModel } from '../../ai/assistant';
 import { QUICK_FIXES, SONG_FIXES, SONG_ONLY } from '../../ai/quick';
 
 /** v2: everyone starts on Auto once, the quickest choice (stage 1 of the AI roadmap). */
@@ -111,7 +111,13 @@ export function AiPanel() {
         ) : tasteOpen ? (
           <TastePanel />
         ) : settings && desktop ? (
-          <AiSettings state={keyState} model={model} setModel={setModel} fast={fast} setFast={setFast} onChange={(st, done) => { setKeyState(st); setModel((m) => usable(m, st)); if (done && st.hasKey) setSettings(false); }} />
+          <AiSettings state={keyState} model={model} setModel={setModel} fast={fast} setFast={setFast} onChange={(st, added) => {
+            setKeyState(st);
+            // A key just added is the one to use: switch to that company's Auto choice.
+            const next = added && providerOf(model) !== added ? autoModel(added) : usable(model, st);
+            setModel(next);
+            if (added) { setSettings(false); toast(`Key saved. Now using ${modelName(next)}.`); }
+          }} />
         ) : (
           <>
             <div className="ai-list" ref={list} aria-live="polite" data-testid="ai-messages">
@@ -179,7 +185,7 @@ export function AiPanel() {
             <div className="ai-foot">
               {providerOf(model) === 'gemini'
                 ? <span title="Gemini use is free within Google's free tier limits; paid use shows in Google AI Studio.">Gemini: cost shown in Google AI Studio</span>
-                : <span title="An estimate from Anthropic's list prices. Your Anthropic console shows the exact amount.">This chat: {money(ai.cost)}</span>}
+                : <span title={providerOf(model) === 'openai' ? "An estimate from OpenAI's list prices. The Usage page at platform.openai.com shows the exact amount." : "An estimate from Anthropic's list prices. Your Anthropic console shows the exact amount."}>This chat: {money(ai.cost)}</span>}
               <button className="link" onClick={clearChat} disabled={ai.busy || !ai.items.length}>New chat</button>
             </div>
           </>
@@ -200,6 +206,11 @@ const PROVIDERS: { id: AiProvider; name: string; where: string; placeholder: str
     where: 'Create a key at console.anthropic.com (API keys) and set a monthly spend limit there. API use is billed separately from a Claude Pro plan.',
     billing: 'You pay Anthropic for what you use. A typical tweak costs a few cents with Opus, less with Sonnet or Haiku.',
   },
+  {
+    id: 'openai', name: 'OpenAI (ChatGPT)', placeholder: 'sk-...',
+    where: 'Create a key at platform.openai.com (API keys) and add credit under Billing there ($5 minimum). API use is billed separately from ChatGPT: a Plus plan doesn\'t cover it.',
+    billing: 'You pay OpenAI for what you use. Sound tweaks with Luna cost well under a cent; writing music with Sol costs more.',
+  },
 ];
 
 function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
@@ -208,20 +219,20 @@ function AiSettings({ state, model, setModel, fast, setFast, onChange }: {
   setModel: (m: AiModel) => void;
   fast: boolean;
   setFast: (v: boolean) => void;
-  onChange: (s: AiKeyStatus, done: boolean) => void;
+  onChange: (s: AiKeyStatus, added: AiProvider | null) => void;
 }) {
   return (
     <div className="ai-settings">
       {PROVIDERS.map((p) => <KeyRow key={p.id} provider={p} saved={!!state?.keys[p.id]} onChange={onChange} />)}
       <p className="ai-small">
         Keys are encrypted by Windows and kept only on this PC. They never go into project files, autosaves or exports. Requests go straight from
-        this PC to Google or Anthropic. They contain your project's settings (names, knob values, effects) and your message, never audio.
+        this PC to the company whose model you pick (Google, Anthropic or OpenAI). They contain your project's settings (names, knob values, effects) and your message, never audio.
       </p>
       <h4>Model</h4>
       <select value={model} onChange={(e) => setModel(e.target.value as AiModel)} aria-label="AI model">
         {AI_MODELS.map((m) => (
           <option key={m.id} value={m.id} disabled={!!state && !state.keys[m.provider]}>
-            {m.name}: {m.blurb}{m.provider === 'anthropic' && m.input > 0 ? ` ($${m.input} / $${m.output} per million tokens)` : ''}{state && !state.keys[m.provider] ? ' (add its key first)' : ''}
+            {m.name}: {m.blurb}{m.input > 0 ? ` ($${m.input} / $${m.output} per million tokens)` : ''}{state && !state.keys[m.provider] ? ' (add its key first)' : ''}
           </option>
         ))}
       </select>
@@ -283,7 +294,7 @@ function useElapsed(start: number | null): number {
   return start === null ? 0 : Math.max(0, Math.floor((now - start) / 1000));
 }
 
-function KeyRow({ provider: p, saved, onChange }: { provider: (typeof PROVIDERS)[number]; saved: boolean; onChange: (s: AiKeyStatus, done: boolean) => void }) {
+function KeyRow({ provider: p, saved, onChange }: { provider: (typeof PROVIDERS)[number]; saved: boolean; onChange: (s: AiKeyStatus, added: AiProvider | null) => void }) {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -291,9 +302,9 @@ function KeyRow({ provider: p, saved, onChange }: { provider: (typeof PROVIDERS)
     setBusy(true); setMsg(null);
     const r = await bridge!.ai.setKey(key, p.id);
     setBusy(false);
-    if (r.ok) { setKey(''); setMsg('Saved.'); onChange(await bridge!.ai.status(), true); } else setMsg(r.error ?? 'That did not work.');
+    if (r.ok) { setKey(''); setMsg('Saved.'); onChange(await bridge!.ai.status(), p.id); } else setMsg(r.error ?? 'That did not work.');
   };
-  const forget = async () => { await bridge!.ai.removeKey(p.id); onChange(await bridge!.ai.status(), false); setMsg('Key removed from this PC.'); };
+  const forget = async () => { await bridge!.ai.removeKey(p.id); onChange(await bridge!.ai.status(), null); setMsg('Key removed from this PC.'); };
   return (
     <div className="ai-provider" data-testid={`ai-key-${p.id}`}>
       <h4>{p.name} {saved && <span className="ai-saved">Key saved</span>}</h4>

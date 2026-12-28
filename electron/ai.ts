@@ -3,11 +3,13 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { isExhausted, localTime, markExhausted, nextPacificMidnight, readQuota, type QuotaHit } from './geminiQuota';
+import { checkOpenAiKey, explainOpenAi, OPENAI_MODELS, openAiReply } from './openai';
 
 /**
- * The AI assistant's connection to Anthropic, with the person's own API key.
+ * The AI assistant's connection to Anthropic, Google and OpenAI (openai.ts),
+ * with the person's own API keys.
  *
- * The key only ever lives here, in the main process: it is encrypted with
+ * A key only ever lives here, in the main process: it is encrypted with
  * Windows' own protected storage (Electron safeStorage, DPAPI) in the app's
  * data folder, and is never sent to the window, written to a project file or
  * logged. The window asks for one model reply at a time (`ai:send`); it runs
@@ -20,9 +22,15 @@ const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
 
 const GEMINI_MODELS = new Set(['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest']);
 
-type Provider = 'anthropic' | 'gemini';
-const providerOf = (model: string): Provider => (GEMINI_MODELS.has(model) ? 'gemini' : 'anthropic');
-const keyFile = (p: Provider): string => path.join(app.getPath('userData'), p === 'gemini' ? 'ai-key-gemini.bin' : 'ai-key.bin');
+type Provider = 'anthropic' | 'gemini' | 'openai';
+const PROVIDERS: Record<Provider, { name: string; file: string; explain: (e: unknown) => string }> = {
+  anthropic: { name: 'Anthropic', file: 'ai-key.bin', explain },
+  gemini: { name: 'Gemini', file: 'ai-key-gemini.bin', explain: explainGemini },
+  openai: { name: 'OpenAI', file: 'ai-key-openai.bin', explain: explainOpenAi },
+};
+const providerOf = (model: string): Provider => (GEMINI_MODELS.has(model) ? 'gemini' : OPENAI_MODELS.has(model) ? 'openai' : 'anthropic');
+const toProvider = (which: unknown): Provider => (which === 'gemini' || which === 'openai' ? which : 'anthropic');
+const keyFile = (p: Provider): string => path.join(app.getPath('userData'), PROVIDERS[p].file);
 
 const cachedKey: Partial<Record<Provider, string | null>> = {};
 let current: AbortController | null = null;
@@ -63,7 +71,7 @@ function explain(e: unknown): string {
 export interface AiRequest {
   model: string;
   system: string;
-  /** Claude's message format. A Gemini reply's own content rides along as `raw`, to send back unchanged. */
+  /** Claude's message format. A Gemini or OpenAI reply's own content rides along as `raw`, to send back unchanged. */
   messages: (Anthropic.Beta.BetaMessageParam & { raw?: unknown })[];
   tools: Anthropic.Beta.BetaToolUnion[];
   /** Fast replies: the model thinks less before answering (the default). */
@@ -73,7 +81,8 @@ export interface AiRequest {
 const status = async () => {
   const anthropic = !!(await readKey('anthropic'));
   const gemini = !!(await readKey('gemini'));
-  return { hasKey: anthropic || gemini, keys: { anthropic, gemini }, canEncrypt: safeStorage.isEncryptionAvailable() };
+  const openai = !!(await readKey('openai'));
+  return { hasKey: anthropic || gemini || openai, keys: { anthropic, gemini, openai }, canEncrypt: safeStorage.isEncryptionAvailable() };
 };
 
 export function registerAi(): void {
@@ -81,15 +90,16 @@ export function registerAi(): void {
 
   /** Check a key with its provider (a free model lookup), then keep it encrypted. */
   ipcMain.handle('ai:setKey', async (_e, raw: unknown, which: unknown) => {
-    const provider: Provider = which === 'gemini' ? 'gemini' : 'anthropic';
+    const provider = toProvider(which);
     const key = typeof raw === 'string' ? raw.trim() : '';
     if (!key) return { ok: false, error: 'Paste your API key first.' };
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Windows could not encrypt the key on this computer, so Veyra will not store it.' };
     try {
       if (provider === 'gemini') await checkGeminiKey(key);
+      else if (provider === 'openai') await checkOpenAiKey(key);
       else await client(key).models.retrieve('claude-haiku-5-5');
     } catch (e) {
-      return { ok: false, error: provider === 'gemini' ? explainGemini(e) : explain(e) };
+      return { ok: false, error: PROVIDERS[provider].explain(e) };
     }
     await writeFile(keyFile(provider), safeStorage.encryptString(key));
     cachedKey[provider] = key;
@@ -97,7 +107,7 @@ export function registerAi(): void {
   });
 
   ipcMain.handle('ai:removeKey', async (_e, which: unknown) => {
-    const provider: Provider = which === 'gemini' ? 'gemini' : 'anthropic';
+    const provider = toProvider(which);
     await rm(keyFile(provider), { force: true });
     cachedKey[provider] = null;
     return { ok: true };
@@ -109,21 +119,22 @@ export function registerAi(): void {
   ipcMain.handle('ai:send', async (e, req: AiRequest) => {
     // Text is passed to the window as it arrives, so a reply shows word by word.
     const onText = (t: string) => { if (t && !e.sender.isDestroyed()) e.sender.send('ai:delta', t); };
-    if (!req || (!MODELS.has(req.model) && !GEMINI_MODELS.has(req.model))) return { ok: false, error: 'Unknown model.' };
+    if (!req || (!MODELS.has(req.model) && !GEMINI_MODELS.has(req.model) && !OPENAI_MODELS.has(req.model))) return { ok: false, error: 'Unknown model.' };
     const provider = providerOf(req.model);
     const key = await readKey(provider);
-    if (!key) return { ok: false, error: `Add your ${provider === 'gemini' ? 'Gemini' : 'Anthropic'} API key in AI settings first.` };
+    if (!key) return { ok: false, error: `Add your ${PROVIDERS[provider].name} API key in AI settings first.` };
     current?.abort();
     const ctrl = new AbortController();
     current = ctrl;
     try {
       if (provider === 'gemini') return { ok: true, message: await geminiReply(key, req, ctrl.signal, onText) };
+      if (provider === 'openai') return { ok: true, message: await openAiReply(key, req, ctrl.signal, onText) };
       const fallback = FALLBACK_MODELS.has(req.model);
       const stream = client(key).beta.messages.stream({
         model: req.model,
         max_tokens: 16000,
         system: req.system,
-        // Strip Gemini's own copy of its turns, in case the chat switched models.
+        // Strip another company's own copy of its turns, in case the chat switched models.
         messages: req.messages.map(({ raw: _raw, ...m }) => m as Anthropic.Beta.BetaMessageParam),
         tools: req.tools,
         tool_choice: { type: 'auto' },
@@ -137,7 +148,7 @@ export function registerAi(): void {
       const message = await stream.finalMessage();
       return { ok: true, message };
     } catch (e) {
-      return { ok: false, error: provider === 'gemini' ? explainGemini(e) : explain(e) };
+      return { ok: false, error: PROVIDERS[provider].explain(e) };
     } finally {
       if (current === ctrl) current = null;
     }

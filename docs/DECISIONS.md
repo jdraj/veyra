@@ -480,3 +480,13 @@ as for pattern clips.
 - **One toggle, not two buttons.** It reads Mute all only when nothing is muted or soloed; otherwise Play all, which clears both. Recordings on the timeline aren't rack rows, so Mute all leaves them alone.
 - **Solo means only that.** Soloing unmutes the row, and timeline samples without a channel (straight to the master) go quiet during a solo too.
 - **The rows are their own scroll area**, with the left part of each row sticky, so both the names and the pattern controls stay visible.
+
+## 53. ChatGPT models with an OpenAI key (28 Dec)
+
+- **Responses API over plain REST, no SDK**, like Gemini. `electron/openai.ts` translates the window's Claude-format chat both ways and doesn't touch Electron, so its tests run without the app. The key is kept in `ai-key-openai.bin`.
+- **Thinking goes back only to the model that wrote it.** A reply's own items (encrypted thinking included) are sent back unchanged on the next request. ChatGPT Auto switches between Luna and Sol, so the other model's turns are rebuilt from their text and tool calls.
+- **`store: false`.** OpenAI otherwise keeps replies for at least 30 days.
+- **Tools are not strict.** OpenAI's strict mode needs every setting on every call; Veyra's tools have optional ones and check their own input.
+- **Errors.** Busy and per-minute limits are retried twice, waiting as long as OpenAI asks (up to 30 s). An empty balance or a spending limit is reported at once, because waiting won't fix it. There is no automatic switch to another ChatGPT model.
+- **A new key becomes the one in use.** Saving a key switches to that company's Auto choice; before, the old model stayed selected and the new key seemed to do nothing.
+- **Key, not sign-in.** OpenAI also lets some apps use a person's ChatGPT Plus or Pro plan through Sign in with ChatGPT (a preview). Jai asked for a key, and the key works without that preview's limits.
