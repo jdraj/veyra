@@ -107,3 +107,9 @@ sound.
 | Ctrl+E | Export audio |
 | Ctrl+D, Ctrl+C, Ctrl+V, Delete | Duplicate, copy, paste (at the playhead), delete the selected clip |
 | Esc | Cancel MIDI Learn and silence all notes |
+
+## Licence
+
+Copyright (c) 2026 Jai (jdraj). All rights reserved. See [LICENSE](LICENSE).
+The recorded sounds and open-source packages Veyra uses keep their own
+licences; sound credits are in [docs/CREDITS.md](docs/CREDITS.md).
