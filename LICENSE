@@ -1,0 +1,18 @@
+Copyright (c) 2026 Jai (jdraj). All rights reserved.
+
+This notice covers Veyra's own source code, design and documentation. No
+permission is given to copy, change, share or sell them, in whole or in part,
+without written permission from the copyright holder, except where the law or
+GitHub's Terms of Service allow it.
+
+Music you make with Veyra is yours. The built-in sounds may be used in any
+music, including music you sell.
+
+Third-party material is not covered by this notice and keeps its own licence:
+
+- Recorded instruments and drums: CC0, CC BY 3.0 or CC BY 4.0. Sources and
+  credits are in docs/CREDITS.md.
+- MP3 export: @breezystack/lamejs, based on LAME (https://lame.sourceforge.net),
+  under LGPL-3.0.
+- Other open-source packages listed in package.json and package-lock.json:
+  each under its own licence.

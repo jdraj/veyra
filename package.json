@@ -3,6 +3,7 @@
   "productName": "Veyra",
   "version": "0.8.0",
   "description": "Veyra - Music Production Studio. Flow of Sound.",
+  "license": "UNLICENSED",
   "private": true,
   "main": "dist-electron/main.js",
   "type": "module",

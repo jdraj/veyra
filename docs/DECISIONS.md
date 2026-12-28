@@ -490,3 +490,9 @@ as for pattern clips.
 - **Errors.** Busy and per-minute limits are retried twice, waiting as long as OpenAI asks (up to 30 s). An empty balance or a spending limit is reported at once, because waiting won't fix it. There is no automatic switch to another ChatGPT model.
 - **A new key becomes the one in use.** Saving a key switches to that company's Auto choice; before, the old model stayed selected and the new key seemed to do nothing.
 - **Key, not sign-in.** OpenAI also lets some apps use a person's ChatGPT Plus or Pro plan through Sign in with ChatGPT (a preview). Jai asked for a key, and the key works without that preview's limits.
+
+## 54. All rights reserved for now (28 Dec)
+
+- **`LICENSE` keeps Veyra's own code closed to reuse.** It can be opened up later, but an open licence can't really be taken back from people who already have a copy.
+- **`"license": "UNLICENSED"` in package.json** is npm's way of saying no reuse rights are granted (not the same as "Unlicense", which gives everything away).
+- **Third-party parts are left out of the claim:** the recorded sounds (CC0 and CC BY), lamejs (LGPL-3.0) and the other packages keep their own licences.
