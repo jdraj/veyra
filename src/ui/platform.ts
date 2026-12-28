@@ -34,7 +34,7 @@ export interface VeyraBridge {
   };
 }
 
-export type AiProvider = 'anthropic' | 'gemini';
+export type AiProvider = 'anthropic' | 'gemini' | 'openai';
 export interface AiKeyStatus { hasKey: boolean; keys: Record<AiProvider, boolean>; canEncrypt: boolean }
 
 export type UpdateStatus =

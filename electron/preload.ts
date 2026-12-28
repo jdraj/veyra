@@ -25,8 +25,8 @@ contextBridge.exposeInMainWorld('veyra', {
   // The AI assistant. The API key goes in once and never comes back out.
   ai: {
     status: () => ipcRenderer.invoke('ai:status'),
-    setKey: (key: string, provider: 'anthropic' | 'gemini' = 'anthropic') => ipcRenderer.invoke('ai:setKey', key, provider),
-    removeKey: (provider: 'anthropic' | 'gemini' = 'anthropic') => ipcRenderer.invoke('ai:removeKey', provider),
+    setKey: (key: string, provider: 'anthropic' | 'gemini' | 'openai' = 'anthropic') => ipcRenderer.invoke('ai:setKey', key, provider),
+    removeKey: (provider: 'anthropic' | 'gemini' | 'openai' = 'anthropic') => ipcRenderer.invoke('ai:removeKey', provider),
     send: (req: unknown) => ipcRenderer.invoke('ai:send', req),
     cancel: () => ipcRenderer.invoke('ai:cancel'),
     /** Pieces of the reply's text as they arrive. */

@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { activeKey, history, kit, session, toast } from '../ui/state';
-import { bridge } from '../ui/platform';
+import { bridge, type AiProvider } from '../ui/platform';
 import { describeProject, focusName, type SoundName } from './describe';
 import { aiTools, runTool, type ToolOutcome } from './tools';
 import { analyzeMix, LISTEN_TOOL, type Renderer } from './listen';
@@ -21,21 +21,26 @@ import { setWritingContext } from './writing';
  * turns are reused from Anthropic's cache instead of paid for again.
  */
 
-/** A chat turn. A Gemini reply also keeps its own form (`raw`) to send back unchanged. */
+/** A chat turn. A Gemini or OpenAI reply also keeps its own form (`raw`) to send back unchanged. */
 type Msg = Anthropic.Beta.BetaMessageParam & { raw?: unknown };
 type Reply = Anthropic.Beta.BetaMessage & { raw?: unknown };
 
 /**
- * Claude models are priced per million tokens (US dollars). Gemini has no
+ * Claude and ChatGPT models are priced per million tokens (US dollars). Gemini has no
  * prices here: Google's free tier covers light use, and paid use is billed
  * by Google, so Veyra doesn't guess.
  */
 export const AI_MODELS = [
   { id: 'auto-gemini', provider: 'gemini', name: 'Gemini Auto', blurb: 'Picks for you: Flash for writing music, Flash Lite for the rest (saves your free requests)', input: 0, output: 0, cacheRead: 0 },
   { id: 'auto-claude', provider: 'anthropic', name: 'Claude Auto', blurb: 'Picks for you: Haiku for tweaks, Sonnet for writing music', input: 0, output: 0, cacheRead: 0 },
+  { id: 'auto-openai', provider: 'openai', name: 'ChatGPT Auto', blurb: 'Picks for you: Luna for tweaks, Sol for writing music', input: 0, output: 0, cacheRead: 0 },
   { id: 'claude-opus-5-5', provider: 'anthropic', name: 'Claude Opus 5.5', blurb: 'Smartest', input: 4, output: 20, cacheRead: 0.2 },
   { id: 'claude-sonnet-5-5', provider: 'anthropic', name: 'Claude Sonnet 5.5', blurb: 'Faster, about half the cost', input: 2, output: 10, cacheRead: 0.1 },
   { id: 'claude-haiku-5-5', provider: 'anthropic', name: 'Claude Haiku 5.5', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
+  { id: 'gpt-6.3-astra', provider: 'openai', name: 'ChatGPT Astra (GPT-6.3)', blurb: 'OpenAI\'s smartest', input: 8, output: 40, cacheRead: 0.4 },
+  { id: 'gpt-6.2-sol', provider: 'openai', name: 'ChatGPT Sol (GPT-6.2)', blurb: 'Smart, a quarter of the cost', input: 2, output: 10, cacheRead: 0.1 },
+  { id: 'gpt-6.1-terra', provider: 'openai', name: 'ChatGPT Terra (GPT-6.1)', blurb: 'Fast and cheaper', input: 1, output: 5, cacheRead: 0.05 },
+  { id: 'gpt-6-luna', provider: 'openai', name: 'ChatGPT Luna (GPT-6)', blurb: 'Cheapest, for simple tweaks', input: 0.1, output: 0.5, cacheRead: 0.01 },
   { id: 'gemini-flash-latest', provider: 'gemini', name: 'Gemini Flash', blurb: 'Fast, has a free tier', input: 0, output: 0, cacheRead: 0 },
   { id: 'gemini-flash-lite-latest', provider: 'gemini', name: 'Gemini Flash Lite', blurb: 'Lightest, rarely busy', input: 0, output: 0, cacheRead: 0 },
   { id: 'gemini-pro-latest', provider: 'gemini', name: 'Gemini Pro', blurb: 'Google\'s smartest', input: 0, output: 0, cacheRead: 0 },
@@ -59,8 +64,12 @@ export function resolveModel(model: AiModel, text: string): AiModel {
   // mix checks, vocals and sound design work from Veyra's numbers and do well on Flash Lite.
   if (model === 'auto-gemini') return WRITING.test(text) ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
   if (model === 'auto-claude') return heavy ? 'claude-sonnet-5-5' : 'claude-haiku-5-5';
+  if (model === 'auto-openai') return heavy ? 'gpt-6.2-sol' : 'gpt-6-luna';
   return model;
 }
+
+/** The Auto choice for a company's models. */
+export const autoModel = (provider: AiProvider): AiModel => (provider === 'openai' ? 'auto-openai' : provider === 'gemini' ? 'auto-gemini' : 'auto-claude');
 
 /** US dollars for one reply's token use (estimate: list prices, cache writes at 1.25x). Gemini: 0, not estimated. */
 export function replyCost(model: AiModel, u: Partial<Anthropic.Beta.BetaUsage>): number {
