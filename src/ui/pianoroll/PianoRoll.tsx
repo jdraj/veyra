@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { noteName } from '../../midi/messages';
 import { currentPattern, notesOf, patternTicks, type Note, type Project } from '../../project/model';
 import { inScale, ROOT_NAMES, SCALES, type ScaleId } from '../../project/scales';
 import { PPQ, ticksPerBar, ticksPerBeat } from '../../engine/transport/timing';
 import { addNote, addNotes, clearNotes, deleteNotes, fitPitch, patchNotes, quantizePatternNotes, selectPattern, setKey } from '../actions';
 import { useFrame } from '../components/useFrame';
-import { engine, history, noteOffLive, noteOnLive, setSession, toast, useActiveKey, useProject, useSession } from '../state';
+import type { EngineEvent } from '../../engine/engine';
+import { engine, history, noteOffLive, noteOnLive, setSession, toast, useActiveKey, useEngineEvent, useProject, useSession } from '../state';
 import { copyNotes, pasteStart, placeClip, type NoteClip } from '../../project/noteClipboard';
 import { Glyph } from '../components/icons';
 import { setWritingContext } from '../../ai/writing';
@@ -70,6 +71,9 @@ export function PianoRoll() {
   useEffect(() => { setWritingContext({ selectedNoteIds: [...selected] }); }, [selected]);
   useEffect(() => () => setWritingContext({ selectedNoteIds: [] }), []);
   const [hoverPitch, setHoverPitch] = useState<number | null>(null);
+  // Notes being held (computer keyboard, MPK or on-screen keys) light up on the keys and across their row.
+  const [sounding, setSounding] = useState<number[]>([]);
+  useEngineEvent(useCallback((e: EngineEvent) => { if (e.type === 'notes') setSounding([...new Set(e.notes)]); }, []));
   const [tool, setTool] = useState<'draw' | 'select'>('draw');
   const [typing, setTypingState] = useState(() => localStorage.getItem('veyra.typingKeys') !== 'off');
   const setTyping = (on: boolean) => { setTypingState(on); try { localStorage.setItem('veyra.typingKeys', on ? 'on' : 'off'); } catch { /* ignore */ } };
@@ -102,8 +106,8 @@ export function PianoRoll() {
     drawGrid(gridCanvas.current, width, height, project, notesNow, ghosts, len, grid, selected);
   }, [project, pattern, notesNow, channelKey, len, width, height, grid, selected]);
   useEffect(() => {
-    drawKeys(keysCanvas.current, height, project, hoverPitch);
-  }, [project.key, height, hoverPitch]);
+    drawKeys(keysCanvas.current, height, project, hoverPitch, sounding);
+  }, [project.key, height, hoverPitch, sounding]);
 
   useFrame(() => {
     const el = playhead.current;
@@ -272,6 +276,15 @@ export function PianoRoll() {
     el?.focus();
   };
 
+  /** Scroll just far enough to see a note's row, so what you type lights up in view. */
+  const revealPitch = (pitch: number) => {
+    const el = scroller.current;
+    if (!el || pitch < LOW || pitch > HIGH) return;
+    const y = rowY(pitch);
+    if (y < el.scrollTop) el.scrollTop = y - ROW_H;
+    else if (y + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H * 2 - el.clientHeight;
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     const ids = [...selected];
     const mod = e.ctrlKey || e.metaKey;
@@ -289,6 +302,7 @@ export function PianoRoll() {
         e.preventDefault(); e.stopPropagation();
         if (e.repeat || held.current.has(e.code)) return;
         held.current.set(e.code, n);
+        revealPitch(n);
         noteOnLive(n, 0.8);
         return;
       }
@@ -427,6 +441,7 @@ export function PianoRoll() {
               onWheel={onWheel}
               data-testid="piano-grid"
             />
+            {sounding.filter((p) => p >= LOW && p <= HIGH).map((p) => <div key={p} className="roll-sounding" data-pitch={p} style={{ top: rowY(p), height: ROW_H }} />)}
             {box && <div className="roll-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
             <div className="roll-playhead" ref={playhead} />
           </div>
@@ -491,7 +506,7 @@ function drawGrid(c: HTMLCanvasElement | null, w: number, h: number, p: Project,
   }
 }
 
-function drawKeys(c: HTMLCanvasElement | null, h: number, p: Project, hover: number | null) {
+function drawKeys(c: HTMLCanvasElement | null, h: number, p: Project, hover: number | null, sounding: number[]) {
   const g = setupCanvas(c, KEYS_W, h);
   if (!g) return;
   g.font = '9px system-ui, sans-serif';
@@ -499,7 +514,8 @@ function drawKeys(c: HTMLCanvasElement | null, h: number, p: Project, hover: num
     const y = rowY(pitch);
     const pc = pitch % 12;
     const black = BLACK.has(pc);
-    g.fillStyle = pitch === hover ? '#8b5cf6' : black ? '#1b1b24' : '#d8d8e0';
+    const lit = pitch === hover || sounding.includes(pitch);
+    g.fillStyle = lit ? '#8b5cf6' : black ? '#1b1b24' : '#d8d8e0';
     g.fillRect(0, y, KEYS_W, ROW_H);
     g.fillStyle = '#0f0f13';
     g.fillRect(0, y + ROW_H - 1, KEYS_W, 1);
