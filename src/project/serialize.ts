@@ -1,5 +1,6 @@
 import { clampTempo, isValidTimeSignature, SNAP_OPTIONS } from '../engine/transport/timing';
-import { padOfKey, padUsed, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type AudioClip, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel } from './model';
+import { padOfKey, padUsed, PAD_ENV_DEFAULT, defaultEq, type DrumPad, type EqSettings, createDefaultProject, createPattern, defaultSampled, defaultSynth, defaultFx, DELAY_DIVISIONS, MAX_CHANNELS, newId, PATTERN_LENGTHS, patternTicks, PROJECT_FORMAT, PROJECT_VERSION, type Channel, type AudioClip, type Clip, type DrumChannel, type Note, type Pattern, type Project, type SampledChannel, type SynthChannel, type VioletChannel } from './model';
+import { cleanViolet } from './violet';
 import { isScaleId } from './scales';
 import { parseEffects } from './effects';
 
@@ -165,7 +166,7 @@ export function parseProject(text: string): ParseResult {
   const synthDef = base.channels.find((c): c is SynthChannel => c.kind === 'synth')!;
   const seen = new Set<string>(['drums']);
   for (const c of rawChannels) {
-    if (!c || (c.kind !== 'synth' && c.kind !== 'sampled' && c.kind !== 'audio') || typeof c.id !== 'string' || seen.has(c.id)) continue;
+    if (!c || (c.kind !== 'synth' && c.kind !== 'sampled' && c.kind !== 'violet' && c.kind !== 'audio') || typeof c.id !== 'string' || seen.has(c.id)) continue;
     if (seen.size > MAX_CHANNELS) { warnings.push('Some channels were left out: a project can have up to 32.'); break; }
     seen.add(c.id);
     if (c.kind === 'audio') {
@@ -174,9 +175,13 @@ export function parseProject(text: string): ParseResult {
       p.channels.push({ ...strip, kind: 'audio' });
       continue;
     }
-    const def: Channel = { ...synthDef, id: c.id, name: c.kind === 'sampled' ? 'Instrument' : 'Synth' };
+    const def: Channel = { ...synthDef, id: c.id, name: c.kind === 'sampled' ? 'Instrument' : c.kind === 'violet' ? 'Violet' : 'Synth' };
     const presetName = typeof c.presetName === 'string' ? c.presetName.slice(0, 60) : undefined;
-    if (c.kind === 'synth') {
+    if (c.kind === 'violet') {
+      const ch: VioletChannel = { ...common(c, def), kind: 'violet', violet: cleanViolet(c.violet) };
+      if (presetName) ch.presetName = presetName;
+      p.channels.push(ch);
+    } else if (c.kind === 'synth') {
       const d = defaultSynth();
       const s = c.synth ?? {};
       const ch: SynthChannel = {

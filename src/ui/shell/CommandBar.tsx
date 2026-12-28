@@ -3,7 +3,7 @@ import { INSTRUMENTS, MORE_BEATS, STARTER_BEATS } from '../../packs/builtin';
 import { STARTER_SETS } from '../../packs/sets';
 import { allPlaying } from '../../project/audible';
 import { addBeatSet, clearPattern, duplicatePattern, newPattern, setPlayMode, setRecording } from '../actions';
-import { addChannel, addInstrument, addStarterSet, openPianoRoll, toggleMuteAll } from '../channels';
+import { addChannel, addInstrument, addStarterSet, openPianoRoll, openViolet, toggleMuteAll } from '../channels';
 import { Glyph } from '../components/icons';
 import { bridge } from '../platform';
 import { engine, history, newProject, openProject, saveProject, session, setSession, update } from '../state';
@@ -43,12 +43,14 @@ function commands(): Command[] {
     view('AI assistant', 'F4', () => setSession({ aiOpen: true })),
     view('Piano roll', 'F7', () => openPianoRoll()),
     view('Sound shaper (envelope, EQ, effects)', 'F8', () => setSession({ shaperOpen: true })),
+    view('Violet synth', 'F10', () => openViolet()),
     view('Channel rack', 'F6', () => setSession({ dock: 'rack' })),
     view('Instruments (pads)', undefined, () => setSession({ dock: 'instruments' })),
     view('Mixer', 'F9', () => setSession({ dock: 'mixer' })),
     view('MIDI settings', undefined, () => setSession({ dock: 'midi' })),
     view('Keyboard shortcuts', 'F1', () => setSession({ help: 'shortcuts' })),
     view('Stop all sound', 'Esc', () => engine?.panic()),
+    { label: 'Violet (synth with knobs)', group: 'Add channel', run: () => { if (addChannel({ kind: 'violet' })) setSession({ violetOpen: true }); } },
     { label: 'Synth (empty)', group: 'Add channel', run: () => { addChannel({ kind: 'synth' }); } },
     ...INSTRUMENTS.map((i) => ({ label: i.name, group: 'Add channel', run: () => addInstrument(i) })),
     ...STARTER_SETS.map((x) => ({ label: x.name, group: 'Starter set', run: () => addStarterSet(x) })),

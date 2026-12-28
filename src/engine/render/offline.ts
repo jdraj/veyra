@@ -33,6 +33,7 @@ export async function renderOffline(project: Project, opts: OfflineOptions): Pro
   engine.startAudioClipsAt(opts.startTick ?? 0, 0);
   engine.scheduler.pump(opts.musicSeconds ?? opts.seconds);
   engine.scheduler.stop();
+  await engine.flush();
   if (opts.onProgress) {
     const step = Math.max(0.5, opts.seconds / 40);
     for (let t = step; t < opts.seconds; t += step) {

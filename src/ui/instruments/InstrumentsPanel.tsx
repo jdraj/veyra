@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import type { EngineEvent } from '../../engine/engine';
 import { noteName } from '../../midi/messages';
-import { isInstrument, type Channel, type DrumChannel, type InstrumentChannel, type OscWave, type SampledChannel, type SynthChannel } from '../../project/model';
+import { isInstrument, type Channel, type DrumChannel, type InstrumentChannel, type OscWave, type SampledChannel, type SynthChannel, type VioletChannel } from '../../project/model';
 import { ALL_INSTRUMENTS, instrumentInfo } from '../../engine/instruments/recorded';
-import { selectChannel } from '../channels';
+import { openViolet, selectChannel } from '../channels';
 import { Knob } from '../components/Knob';
 import { Meter } from '../components/Meter';
 import { engine, hitPad, kit, noteOffLive, noteOnLive, update, useActiveKey, useEngineEvent, useProject } from '../state';
@@ -23,6 +23,7 @@ export function InstrumentsPanel() {
     <div className="instruments">
       {drums && <DrumCard ch={drums} />}
       {sel?.kind === 'synth' && <SynthCard ch={sel} others={instruments} />}
+      {sel?.kind === 'violet' && <VioletCard ch={sel} others={instruments} />}
       {sel?.kind === 'sampled' && <SampledCard ch={sel} others={instruments} />}
       {!sel && (
         <section className="card empty-card">
@@ -40,6 +41,46 @@ function ChannelPicker({ ch, others }: { ch: InstrumentChannel; others: Instrume
     <select className="name-select" aria-label="Instrument channel" value={ch.id} onChange={(e) => selectChannel(e.target.value)}>
       {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
     </select>
+  );
+}
+
+/** The knobs you reach for most; the rest are in Violet's window. */
+function VioletCard({ ch, others }: { ch: VioletChannel; others: InstrumentChannel[] }) {
+  const [octave, setOctave] = useState(4);
+  const [active, setActive] = useState<number[]>([]);
+  const onEvent = useCallback((e: EngineEvent) => { if (e.type === 'notes') setActive(e.notes); }, []);
+  useEngineEvent(onEvent);
+  return (
+    <section className="card" aria-label="Violet">
+      <div className="card-head">
+        <ChannelPicker ch={ch} others={others} />
+        <span className="sub">{ch.presetName ?? 'Violet'}</span>
+        <div className="tools">
+          <button className="btn small" onClick={() => openViolet(ch.id)} title="Violet (F10): every knob of this synth">
+            <Glyph name="violet" size={12} /> All knobs
+          </button>
+          <button className="btn small" onClick={() => openShaper()} title="Sound shaper (F8): drag the envelope and EQ, add effects">
+            <Glyph name="shaper" size={12} /> Shape
+          </button>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="row" style={{ gap: 2 }}>
+            <Knob target={`violet:${ch.id}.cutoff`} label="Cutoff" />
+            <Knob target={`violet:${ch.id}.reso`} label="Reso" />
+            <Knob target={`violet:${ch.id}.fEnv`} label="Env amt" />
+            <Knob target={`violet:${ch.id}.lfoCutoff`} label="Wobble" />
+            <Knob target={`violet:${ch.id}.ampA`} label="Attack" />
+            <Knob target={`violet:${ch.id}.ampR`} label="Release" />
+            <Knob target={`violet:${ch.id}.uniDetune`} label="Detune" />
+            <Knob target={`violet:${ch.id}.fm`} label="FM" />
+          </div>
+          <OctaveKeys octave={octave} setOctave={setOctave} active={active} />
+        </div>
+        <ChannelControls ch={ch} />
+      </div>
+    </section>
   );
 }
 
@@ -85,13 +126,13 @@ function SampledCard({ ch, others }: { ch: SampledChannel; others: InstrumentCha
   );
 }
 
-function OctaveKeys({ octave, setOctave, active }: { octave: number; setOctave: (f: (o: number) => number) => void; active: number[] }) {
+export function OctaveKeys({ octave, setOctave, active, octaves = 2 }: { octave: number; setOctave: (f: (o: number) => number) => void; active: number[]; octaves?: number }) {
   return (
     <div className="row" style={{ alignItems: 'center', gap: 8 }}>
       <button className="btn small" onClick={() => setOctave((o) => Math.max(1, o - 1))} aria-label="Octave down">-</button>
       <span className="num" style={{ color: 'var(--text-3)', fontSize: 11, width: 52, textAlign: 'center' }}>{noteName(octave * 12 + 12)}</span>
       <button className="btn small" onClick={() => setOctave((o) => Math.min(7, o + 1))} aria-label="Octave up">+</button>
-      <Keyboard first={octave * 12 + 12} octaves={2} active={active} />
+      <Keyboard first={octave * 12 + 12} octaves={octaves} active={active} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { BeatSet, InstrumentPreset, StarterSet, SynthPreset } from '../../packs/types';
+import type { BeatSet, InstrumentPreset, StarterSet, SynthPreset, VioletPreset } from '../../packs/types';
 import type { FxPreset } from '../../packs/effects';
 import { Glyph, type IconName } from './icons';
 
@@ -14,6 +14,7 @@ import { Glyph, type IconName } from './icons';
 export type DragPayload =
   | { kind: 'sound'; soundId: string }
   | { kind: 'synth-preset'; preset: SynthPreset }
+  | { kind: 'violet-preset'; preset: VioletPreset }
   | { kind: 'instrument'; preset: InstrumentPreset }
   | { kind: 'beat'; beat: BeatSet }
   | { kind: 'set'; set: StarterSet }

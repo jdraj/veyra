@@ -1691,6 +1691,74 @@ await check('AI coach mode: quick fixes and AI replies come with short lessons',
   await page.getByTestId('ai-button').click();
 });
 
+await check('Violet: opens with F10, knobs change a held note live, sounds load, save and undo', async () => {
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('F10');
+  const win = page.getByTestId('violet-window');
+  await win.waitFor();
+  const violet = () => page.evaluate(() => window.__veyra.history.get().channels.find((c) => c.kind === 'violet'));
+  const { id } = await violet();
+  // Hold a low note and measure the top end before and after turning Cutoff down.
+  const top = () => page.evaluate(async (ch) => {
+    const e = window.__veyra.engine, d = new Float32Array(e.spectrumBins);
+    // The analyser blends each reading with the one before, so read until it has settled.
+    for (let i = 0; i < 30; i++) { e.spectrum(ch, d); await new Promise((r) => setTimeout(r, 20)); }
+    const hz = e.ctx.sampleRate / 2 / d.length;
+    let max = -200;
+    for (let i = Math.round(3000 / hz); i < 6000 / hz; i++) max = Math.max(max, d[i]);
+    return max;
+  }, id);
+  await page.evaluate(() => window.__midiSend([0x90, 45, 110]));
+  await page.waitForTimeout(700);
+  const open = await top();
+  const cutoff = win.locator(`[data-target="violet:${id}.cutoff"]`);
+  const box = await cutoff.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 130, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+  const closed = await top();
+  assert.ok(open > -90 && closed < open - 25, `3-6 kHz went from ${open.toFixed(0)} to ${closed.toFixed(0)} dB`);
+  await page.evaluate(() => window.__midiSend([0x80, 45, 0]));
+  // The MPK's first knob turns the same control while Violet is selected.
+  await page.evaluate(() => window.__midiSend([0xb0, 70, 127]));
+  assert.equal(Math.round((await violet()).violet.cutoff), 18000);
+  await page.getByTestId('violet-preset').selectOption({ label: 'Wide Saws' });
+  assert.equal((await violet()).violet.uniVoices, 7);
+  await page.screenshot({ path: 'test-results/violet.png' });
+  await page.getByTestId('violet-save').click();
+  await page.getByTestId('violet-save-name').fill('My Saws');
+  await page.getByTestId('violet-save-name').press('Enter');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('veyra.myPresets.v1')).violets[0].name), 'My Saws');
+  await win.getByRole('button', { name: 'Close violet' }).click();
+  await page.locator('.statusbar').click();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.equal((await violet()).violet.uniVoices, 1);
+});
+
+await check('Violet: an export plays its notes on the exact sample', async () => {
+  const onsets = await page.evaluate(async () => {
+    const v = window.__veyra;
+    const p = v.createDefaultProject();
+    const c = structuredClone(v.history.get().channels.find((x) => x.kind === 'violet'));
+    Object.assign(c.violet, { ampA: 0.001, ampR: 0.05, cutoff: 8000 });
+    c.sends = { reverb: 0, delay: 0 };
+    p.channels.push(c);
+    p.patterns[0].notes[c.id] = [0, 1, 2, 3].map((i) => ({ id: `n${i}`, pitch: 57, start: i * 960, length: 400, velocity: 110 }));
+    const d = (await v.renderOffline(p, { seconds: 2, sampleRate: 48000, kit: v.kit, mode: 'pattern' })).getChannelData(0);
+    const out = [];
+    let quiet = 1e9;
+    for (let i = 0; i < d.length; i++) {
+      if (Math.abs(d[i]) > 0.001) { if (quiet > 4800) out.push(i); quiet = 0; } else quiet++;
+    }
+    return out;
+  });
+  assert.equal(onsets.length, 4, `onsets ${onsets}`);
+  onsets.forEach((o, i) => assert.ok(o - i * 24000 >= 0 && o - i * 24000 < 48, `note ${i} at ${o}`));
+});
+
 await check('export: MP3', async () => {
   await page.locator('.statusbar').click();
   await page.keyboard.press('Control+e');

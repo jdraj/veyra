@@ -5,7 +5,7 @@ import { Glyph, Icon, Logo } from '../components/icons';
 import { CREDITS } from './credits';
 import { bridge } from '../platform';
 import { AUTOSAVE_FILE_MINUTES, engine, history, newProject, openProject, openRecentProject, saveProject, session, setSession, useHistoryMeta, useSession } from '../state';
-import { deleteChannel, duplicateChannel, openPianoRoll } from '../channels';
+import { deleteChannel, duplicateChannel, openPianoRoll, openViolet } from '../channels';
 import { isInstrument, padOfKey } from '../../project/model';
 
 /**
@@ -110,6 +110,7 @@ export function MenuBar() {
         { label: 'Piano roll', keys: 'F7', run: () => (s.pianoOpen ? setSession({ pianoOpen: false }) : openPianoRoll()), checked: s.pianoOpen },
         { label: 'AI assistant', keys: 'F4', run: () => setSession({ aiOpen: !s.aiOpen }), checked: s.aiOpen },
         { label: 'Sound shaper', keys: 'F8', run: () => setSession({ shaperOpen: !s.shaperOpen }), checked: s.shaperOpen },
+        { label: 'Violet synth', keys: 'F10', run: () => (s.violetOpen ? setSession({ violetOpen: false }) : openViolet()), checked: s.violetOpen },
         'sep',
         { label: 'Channel rack', keys: 'F6', run: dock('rack'), checked: s.dock === 'rack' },
         { label: 'Instruments', run: dock('instruments'), checked: s.dock === 'instruments' },
@@ -172,6 +173,7 @@ const SHORTCUTS: [string, string][] = [
   ['F4', 'AI assistant'],
   ['F7', 'Piano roll'],
   ['F8', 'Sound shaper: envelope, EQ and effects'],
+  ['F10', 'Violet, the synth with knobs'],
   ['F6 / F9', 'Channel rack / Mixer'],
   ['F2', 'Rename the selected channel'],
   ['Right-click', 'Delete: a clip, a channel, a drum sound, a step (right-drag erases a run of steps)'],

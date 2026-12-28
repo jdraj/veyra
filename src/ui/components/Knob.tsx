@@ -7,7 +7,7 @@ import { openMenu } from './ContextMenu';
  * A rotary control bound to a project target. Drag up/down (Shift for fine),
  * scroll, or double-click to reset. Right-click for MIDI Learn.
  */
-export function Knob({ target, label, size = 34, compact = false }: { target: string; label: string; size?: number; compact?: boolean }) {
+export function Knob({ target, label, size = 34, compact = false, tag }: { target: string; label: string; size?: number; compact?: boolean; /** The hardware knob that turns it, e.g. "K1". */ tag?: string }) {
   const project = useProject();
   useMidiVersion();
   const t = getTarget(target);
@@ -32,7 +32,7 @@ export function Knob({ target, label, size = 34, compact = false }: { target: st
   };
   const onPointerUp = () => { drag.current = null; };
   const onWheel = (e: React.WheelEvent) => {
-    setTarget(target, Math.min(1, Math.max(0, value - Math.sign(e.deltaY) * (e.shiftKey ? 0.005 : 0.02))));
+    setTarget(target, Math.min(1, Math.max(0, value - Math.sign(e.deltaY) * (t.step ?? (e.shiftKey ? 0.005 : 0.02)))));
   };
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -75,15 +75,16 @@ export function Knob({ target, label, size = 34, compact = false }: { target: st
       aria-valuetext={t.format(project)}
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); setTarget(target, Math.min(1, value + 0.02)); }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); setTarget(target, Math.max(0, value - 0.02)); }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); setTarget(target, Math.min(1, value + (t.step ?? 0.02))); }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); setTarget(target, Math.max(0, value - (t.step ?? 0.02))); }
       }}
       data-target={target}
     >
+      {tag && !mapped && <span className="tag">{tag}</span>}
       {mapped && <span className="mapped" title="Mapped to a MIDI control" />}
       <svg width={size} height={size}>
         <path className="ring" d={arc(0, 1)} stroke="var(--bg-4)" strokeWidth="3" fill="none" strokeLinecap="round" />
-        {value > 0.001 && <path d={arc(0, value)} stroke={learning ? 'var(--coral)' : 'var(--accent)'} strokeWidth="3" fill="none" strokeLinecap="round" />}
+        {(t.bipolar ? Math.abs(value - 0.5) > 0.004 : value > 0.001) && <path d={t.bipolar ? arc(Math.min(0.5, value), Math.max(0.5, value)) : arc(0, value)} stroke={learning ? 'var(--coral)' : 'var(--accent)'} strokeWidth="3" fill="none" strokeLinecap="round" />}
         <line x1={c} y1={c} x2={c + (r - 5) * Math.cos(a)} y2={c + (r - 5) * Math.sin(a)} stroke="var(--text)" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
       {!compact && <div className="value">{learning ? 'Learning' : t.format(project)}</div>}

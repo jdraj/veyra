@@ -3,6 +3,7 @@ import { EFFECT_SPECS, type Effect } from '../project/effects';
 import { notesSummary, rowString, writingContext } from './writing';
 import { arrangementSummary } from './arrange';
 import { patternTicks } from '../project/model';
+import { VIOLET_KEYS, VIOLET_SPECS } from '../project/violet';
 import { ticksPerBar } from '../engine/transport/timing';
 
 /**
@@ -70,6 +71,14 @@ export function describeProject(p: Project, soundName: SoundName = () => undefin
     }
     if (c.kind === 'audio') {
       return { ...base, kind: 'audio channel (the mixer strip for a timeline track\'s samples and recordings)', tracks: p.tracks.flatMap((t, i) => (t.channel === c.id ? [i + 1] : [])) };
+    }
+    if (c.kind === 'violet') {
+      const v = c.violet;
+      return {
+        ...base, kind: 'violet (full synth)', preset: c.presetName,
+        envelope: { attack_s: r(v.ampA, 3), decay_s: r(v.ampD, 3), sustain: r(v.ampS), release_s: r(v.ampR, 3) },
+        violet: Object.fromEntries(VIOLET_KEYS.map((k) => { const n = VIOLET_SPECS[k].choices; return [k, n ? `${v[k]} (${n[v[k]]})` : r(v[k], 3)]; })),
+      };
     }
     const q = c.params;
     return {

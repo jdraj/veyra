@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { parseUserPresets, withChain, withSynth, type UserPresets } from '../packs/userPresets';
-import type { SynthPreset } from '../packs/types';
+import { parseUserPresets, withChain, withSynth, withViolet, type UserPresets } from '../packs/userPresets';
+import type { SynthPreset, VioletPreset } from '../packs/types';
 import type { FxPreset } from '../packs/effects';
 
 /** Your own presets, kept on this PC (localStorage) for every project. See packs/userPresets.ts. */
@@ -10,7 +10,7 @@ let presets: UserPresets = load();
 const listeners = new Set<() => void>();
 
 function load(): UserPresets {
-  try { return parseUserPresets(localStorage.getItem(KEY)); } catch { return { synths: [], chains: [] }; }
+  try { return parseUserPresets(localStorage.getItem(KEY)); } catch { return { synths: [], violets: [], chains: [] }; }
 }
 
 function store(next: UserPresets): void {
@@ -26,7 +26,8 @@ export function useMyPresets(): UserPresets {
 }
 
 export function saveMySynth(p: SynthPreset): void { store(withSynth(presets, p)); }
+export function saveMyViolet(p: VioletPreset): void { store(withViolet(presets, p)); }
 export function saveMyChain(p: FxPreset): void { store(withChain(presets, p)); }
 export function removeMyPreset(id: string): void {
-  store({ synths: presets.synths.filter((s) => s.id !== id), chains: presets.chains.filter((c) => c.id !== id) });
+  store({ synths: presets.synths.filter((s) => s.id !== id), violets: presets.violets.filter((s) => s.id !== id), chains: presets.chains.filter((c) => c.id !== id) });
 }

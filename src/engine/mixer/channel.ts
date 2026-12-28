@@ -133,6 +133,11 @@ export class ChannelStrip {
     this.analyser.getFloatFrequencyData(out);
   }
 
+  /** The latest stretch of the channel's sound, sample by sample (for a scope). */
+  readWaveform(out: Float32Array<ArrayBuffer>): void {
+    this.analyser.getFloatTimeDomainData(out);
+  }
+
   get spectrumBins(): number {
     return this.analyser.frequencyBinCount;
   }

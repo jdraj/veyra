@@ -496,3 +496,14 @@ as for pattern clips.
 - **`LICENSE` keeps Veyra's own code closed to reuse.** It can be opened up later, but an open licence can't really be taken back from people who already have a copy.
 - **`"license": "UNLICENSED"` in package.json** is npm's way of saying no reuse rights are granted (not the same as "Unlicense", which gives everything away).
 - **Third-party parts are left out of the claim:** the recorded sounds (CC0 and CC BY), lamejs (LGPL-3.0) and the other packages keep their own licences.
+
+## 55. Violet, the first full synth (28 Dec)
+
+- **PoiZone's idea, Veyra's own design.** Jai asked for a first proper synth with knobs that can be adjusted live, naming PoiZone and Sytrus. Violet follows PoiZone's approach (subtractive, everything on one page) with its own name, look and sounds. Sytrus-style FM with many operators would be a separate step.
+- **It runs in an AudioWorklet, not native nodes.** The simple synth's envelopes are scheduled when a note starts, so turning Attack or Decay can't affect a note that is sounding. Violet works out everything again every 16 samples, so every knob acts mid-note, and osc sync, FM and drive are possible. Knob moves are smoothed over 8 ms so they don't click.
+- **The core is a plain function** (`violet/core.ts`) that is sent to the audio thread as text, like the recorder's worklet. It must not use anything outside its own body; a unit test runs it from its text to catch that. The same function runs in the unit tests with no browser.
+- **Clean high notes:** jumps in the waves are rounded off (polyBLEP), including where sync restarts osc B. FM and drive can still alias at extreme settings.
+- **Exports wait for the audio thread** (`engine.flush()`) before rendering, because notes travel to it as messages.
+- **One table** (`project/violet.ts`) holds every setting's range, default and wording, for the window, MIDI, files, presets and the AI.
+- **The simple synth stays,** so existing songs and presets sound the same.
+- **MPK knobs follow the selected synth.** With a Violet channel selected K1 to K8 become its page; on any other channel they do what they did. Mappings made with MIDI Learn always win.

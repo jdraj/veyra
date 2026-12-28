@@ -1,6 +1,7 @@
 import { PPQ, secondsPerTick, type Snap, type TimeSignature } from '../engine/transport/timing';
 import type { ScaleId } from './scales';
 import type { Effect } from './effects';
+import type { VioletParams } from './violet';
 
 /**
  * The project model: one plain, serialisable description of the whole song.
@@ -9,7 +10,7 @@ import type { Effect } from './effects';
  */
 
 export const PROJECT_FORMAT = 'veyra-project';
-export const PROJECT_VERSION = 10;
+export const PROJECT_VERSION = 11;
 
 export type OscWave = 'sawtooth' | 'square' | 'triangle' | 'sine';
 
@@ -150,7 +151,14 @@ export interface SampledChannel extends ChannelBase {
   presetName?: string;
 }
 
-export type InstrumentChannel = SynthChannel | SampledChannel;
+/** A channel played by Violet, the full synth (version 11). */
+export interface VioletChannel extends ChannelBase {
+  kind: 'violet';
+  violet: VioletParams;
+  presetName?: string;
+}
+
+export type InstrumentChannel = SynthChannel | SampledChannel | VioletChannel;
 
 /**
  * An audio channel (version 10): the mixer strip for a timeline track's
@@ -165,7 +173,7 @@ export const MAX_CHANNELS = 32;
 export type Channel = DrumChannel | InstrumentChannel | AudioChannel;
 
 export function isInstrument(c: Channel): c is InstrumentChannel {
-  return c.kind === 'synth' || c.kind === 'sampled';
+  return c.kind === 'synth' || c.kind === 'sampled' || c.kind === 'violet';
 }
 
 /**

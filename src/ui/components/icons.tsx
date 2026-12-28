@@ -39,6 +39,7 @@ export const Icon = {
   mute: () => <svg {...P}><path d="M3 6h2.5L9 3v10L5.5 10H3zM11 6l3 4M14 6l-3 4" /></svg>,
   pencil: () => <svg {...P}><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5v-3zM9 4l3 3" /></svg>,
   select: () => <svg {...P}><path d="M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11" /><path d="M6.5 6.5h3v3h-3z" fill="currentColor" stroke="none" /></svg>,
+  violet: () => <svg {...P}><circle cx="8" cy="8.5" r="4" /><path d="M8 8.5 10 5.8" /><path d="M2.6 12.6a6.6 6.6 0 1 1 10.8 0" strokeDasharray="0.1 2.6" /></svg>,
   shaper: () => <svg {...P}><path d="M2 13 4.5 3 8 8.5h3.5L14 13" /><circle cx="4.5" cy="3" r="1" fill="currentColor" /><circle cx="8" cy="8.5" r="1" fill="currentColor" /></svg>,
   // Play modes: a row of steps that loops, and clips laid out along a timeline.
   pattern: () => <svg {...P}><rect x="2" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><rect x="5.5" y="6" width="2.5" height="4" rx=".6" /><rect x="9" y="6" width="2.5" height="4" rx=".6" fill="currentColor" stroke="none" /><path d="M13.5 5.5v5M2 3h9.5l-1.5-1.3M2 13h11.5" /></svg>,

@@ -1,6 +1,6 @@
 # Veyra status
 
-Last updated: 2026-12-22 (mute all, solo per row, frozen channel names)
+Last updated: 2026-12-28 (Violet, the synth with live knobs)
 
 ## Working now
 
@@ -18,6 +18,7 @@ Last updated: 2026-12-22 (mute all, solo per row, frozen channel names)
 | Drums | 16-pad sampler with the Veyra Starter Kit (16 sounds synthesised by Veyra), velocity, open/closed hat choke |
 | Instrument channels | As many instrument channels as you like (up to 32 channels), FL-style: add from the rack's "Add channel" menu or drag a preset/instrument from the browser. Click a channel to select it (your keyboard plays it, the piano roll edits it), double-click for the piano roll, right-click to rename, duplicate or delete. Mute light on each row. Each channel has its own mixer strip |
 | Synth | 16-voice synth: 4 waveforms, 2 detuned oscillators, resonant low-pass filter with envelope, ADSR, filter LFO (rate and depth, for moving pads), pitch bend, mod |
+| Violet (Dec 28) | The first full synth, in its own window (F10, the knob button in the toolbar, or Add channel). Two oscillators (saw, pulse, triangle, sine; tune, fine, pulse width, sync), sub, noise, ring mod and FM; unison up to 7 copies with detune and stereo spread; drive into a filter (24 or 12 dB low-pass, band, high) with its own envelope and key tracking; volume envelope; an LFO (5 shapes, free or in time with the song) to pitch, filter, width and volume; poly, mono and legato with glide; 16 voices. Every knob changes notes that are already playing, can be undone and MIDI-learned. While a Violet channel is selected, K1 to K8 on the MPK turn cutoff, resonance, filter envelope, LFO to filter, attack, release, unison detune and FM. 20 sounds, plus your own under My presets. Project format 11. Not in it yet: an arpeggiator, a trance gate, knob movements recorded into the song |
 | Built-in instruments | Grand piano, electric piano, clean, driven and lead electric guitar (a singing, sustained lead with vibrato that comes in after the note starts), bass guitar, 808 bass and distorted 808, with attack, release and tone knobs. All but the 808s are real recordings since Dec 22 (see Recorded sounds) |
 | Drum kits | Veyra Starter Kit (16 pads) plus Veyra Essentials (35 sounds: 6 kicks, 5 snares, 3 claps/snaps, 7 hats and a ride, 4 tuned 808s, 5 percussion, 5 FX) |
 | MIDI | Device detection and hot-plug, Akai MPK mini MK3 profile, generic profile for any controller, MIDI Learn on every knob, mapping list, live monitor, sustain pedal |

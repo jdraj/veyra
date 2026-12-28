@@ -9,6 +9,7 @@ import { createDefaultProject, isInstrument, padNoteKey, padOfKey, ESSENTIALS_KI
 import { parseProject, serializeProject, ProjectFileError } from '../project/serialize';
 import { renderOffline } from '../engine/render/offline';
 import { getTarget } from '../project/targets';
+import { VIOLET_KNOB_PAGE } from '../project/violet';
 import { bridge, downloadFile, pickTextFile } from './platform';
 import { loadLibrary } from './library';
 import { ask } from './components/AskDialog';
@@ -84,6 +85,8 @@ export interface Session {
   /** The command bar (Ctrl+K). */
   commandOpen: boolean;
   shaperTab: 'envelope' | 'eq' | 'effects';
+  /** The window of the Violet synth (F10). */
+  violetOpen: boolean;
   /** An open help dialog. */
   help: 'shortcuts' | 'about' | null;
   /** The clip selected on the timeline (for Delete, copy, paste, duplicate). */
@@ -129,7 +132,7 @@ function loadPrefs(): Prefs {
 
 export let session: Session = {
   metronome: false, metronomeVolume: 0.5, filePath: null, audioReady: false, audioError: null,
-  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, commandOpen: false, shaperOpen: false, shaperTab: 'envelope', help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, armedTrack: null, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
+  dock: 'rack', selectedChannel: 'synth', pianoOpen: false, renamingChannel: null, aiOpen: false, commandOpen: false, shaperOpen: false, shaperTab: 'envelope', violetOpen: false, help: null, selectedClip: null, lastAutosave: null, updatePrompt: false, exportOpen: false, exportFormat: 'wav', restore: null, recording: false, armedTrack: null, playMode: 'pattern', noteGrid: 240, ...loadPrefs(),
 };
 const sessionListeners = new Set<() => void>();
 export function setSession(patch: Partial<Session>): void {
@@ -340,6 +343,13 @@ export const midi = new MidiManager({
     else toast(`${d.name} disconnected`);
   },
 });
+
+// While a Violet channel is selected, a controller's knobs turn that synth.
+midi.knobPage = () => {
+  const p = history.get();
+  const c = p.channels.find((x) => x.id === activeKey(p));
+  return c?.kind === 'violet' ? VIOLET_KNOB_PAGE.map((k) => `violet:${c.id}.${k}`) : null;
+};
 
 export function useMidiVersion(): number {
   return useSyncExternalStore((fn) => midi.subscribe(fn), () => midi.snapshot);

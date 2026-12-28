@@ -6,7 +6,7 @@ import { Meter } from '../components/Meter';
 import { useFrame } from '../components/useFrame';
 import { setPlayMode, setRecording } from '../actions';
 import { engine, kit, saveProject, setSession, update, useActiveKey, useProject, useSession, useTransportPlaying } from '../state';
-import { openPianoRoll } from '../channels';
+import { openPianoRoll, openViolet } from '../channels';
 import { AiButton } from '../ai/AiGlow';
 import { padOfKey } from '../../project/model';
 
@@ -105,6 +105,16 @@ export function Toolbar() {
         data-testid="shaper-button"
       >
         <Glyph name="shaper" size={15} />
+      </button>
+      <button
+        className={`btn icon-only${session.violetOpen ? ' on' : ''}`}
+        title="Violet (F10): the synth with knobs you can turn while it plays"
+        aria-label="Violet synth"
+        aria-pressed={session.violetOpen}
+        onClick={() => (session.violetOpen ? setSession({ violetOpen: false }) : openViolet())}
+        data-testid="violet-button"
+      >
+        <Glyph name="violet" size={15} />
       </button>
       <AiButton />
 

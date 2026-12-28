@@ -1,6 +1,7 @@
 import { defaultSynth, type SynthParams } from '../project/model';
 import { createEffect, isEffectType, MAX_EFFECTS, sanitizeParams, type EffectType } from '../project/effects';
-import type { PresetCategory, SynthPreset } from './types';
+import { cleanViolet } from '../project/violet';
+import type { PresetCategory, SynthPreset, VioletPreset } from './types';
 import type { FxPreset } from './effects';
 
 /**
@@ -16,6 +17,8 @@ export const MAX_USER_PRESETS = 200;
 
 export interface UserPresets {
   synths: SynthPreset[];
+  /** Sounds for Violet. */
+  violets: VioletPreset[];
   chains: FxPreset[];
 }
 
@@ -53,15 +56,15 @@ export function cleanChain(raw: unknown): { type: EffectType; params: Record<str
 }
 
 let counter = 0;
-export function userPresetId(kind: 'synth' | 'chain'): string {
+export function userPresetId(kind: 'synth' | 'violet' | 'chain'): string {
   return `my-${kind}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
 }
 
 /** Read stored presets, dropping anything broken. */
 export function parseUserPresets(json: string | null): UserPresets {
-  const out: UserPresets = { synths: [], chains: [] };
+  const out: UserPresets = { synths: [], violets: [], chains: [] };
   if (!json) return out;
-  let raw: { synths?: unknown; chains?: unknown };
+  let raw: { synths?: unknown; violets?: unknown; chains?: unknown };
   try { raw = JSON.parse(json); } catch { return out; }
   if (Array.isArray(raw?.synths)) {
     for (const s of raw.synths.slice(0, MAX_USER_PRESETS)) {
@@ -70,6 +73,17 @@ export function parseUserPresets(json: string | null): UserPresets {
         id: s.id, name: cleanName(s.name, 'My synth'),
         category: PRESET_CATEGORIES.includes(s.category) ? s.category : 'Lead',
         params: cleanSynth(s.params),
+        ...(typeof s.reverb === 'number' ? { reverb: clamp(s.reverb, 0, 0, 1) } : {}),
+      });
+    }
+  }
+  if (Array.isArray(raw?.violets)) {
+    for (const s of raw.violets.slice(0, MAX_USER_PRESETS)) {
+      if (!s || typeof s.id !== 'string') continue;
+      out.violets.push({
+        id: s.id, name: cleanName(s.name, 'My sound'),
+        category: PRESET_CATEGORIES.includes(s.category) ? s.category : 'Lead',
+        params: cleanViolet(s.params),
         ...(typeof s.reverb === 'number' ? { reverb: clamp(s.reverb, 0, 0, 1) } : {}),
       });
     }
@@ -89,6 +103,11 @@ export function parseUserPresets(json: string | null): UserPresets {
 export function withSynth(all: UserPresets, preset: SynthPreset): UserPresets {
   const synths = all.synths.filter((s) => s.name.toLowerCase() !== preset.name.toLowerCase());
   return { ...all, synths: [...synths, preset].slice(-MAX_USER_PRESETS) };
+}
+
+export function withViolet(all: UserPresets, preset: VioletPreset): UserPresets {
+  const violets = all.violets.filter((s) => s.name.toLowerCase() !== preset.name.toLowerCase());
+  return { ...all, violets: [...violets, preset].slice(-MAX_USER_PRESETS) };
 }
 
 export function withChain(all: UserPresets, preset: FxPreset): UserPresets {

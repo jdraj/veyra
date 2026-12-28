@@ -42,6 +42,8 @@ export class MidiManager {
   outputs = new Map<string, MidiOutputPort>();
   readonly mappings: MappingStore;
   learnTarget: string | null = null;
+  /** Targets for a controller's knobs while the selected channel has its own knob page (null = the profile's defaults). */
+  knobPage: () => readonly string[] | null = () => null;
   errorMessage = '';
   monitor: MonitorEntry[] = [];
   private access: MIDIAccess | null = null;
@@ -111,7 +113,7 @@ export class MidiManager {
     const action = device.profile.route(msg);
     if (!action) return;
     if (action.kind === 'cc') {
-      const target = this.mappings.resolve(device.name, device.profile, action.channel, action.controller);
+      const target = this.mappings.resolve(device.name, device.profile, action.channel, action.controller, this.knobPage());
       if (target) this.out.control(target, action.value / 127, device);
       return;
     }
