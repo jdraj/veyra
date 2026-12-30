@@ -265,7 +265,7 @@ export class Engine {
     this.emit({ type: 'transport', playing: true });
   }
 
-  /** Stop and return to where playback started. Stop while stopped goes to the start. */
+  /** Stop and return to where playback started. Stop while stopped (or paused) goes to the start. */
   stop(): void {
     this.stopPreview();
     if (!this.isPlaying) {
@@ -273,6 +273,16 @@ export class Engine {
       this.emit({ type: 'transport', playing: false });
       return;
     }
+    this.halt(this.playStartTick);
+  }
+
+  /** Stop the sound but keep the playhead where it is, so play() carries on from there. */
+  pause(): void {
+    if (this.isPlaying) this.halt(Math.round(this.position));
+  }
+
+  /** End playback and leave the playhead at `tick`. */
+  private halt(tick: number): void {
     this.scheduler.stop();
     this.clock?.stop();
     for (const id of this.pending) clearTimeout(id);
@@ -281,13 +291,15 @@ export class Engine {
     this.stopAudioClips();
     for (const inst of this.instruments.values()) inst.stopScheduled();
     if (this.midiClock.enabled) this.midiOut?.([0xfc], this.ctx.currentTime); // Stop
-    this.stoppedTick = this.playStartTick;
+    this.stoppedTick = tick;
     this.emit({ type: 'transport', playing: false });
   }
 
   togglePlay(): void {
-    if (this.isPlaying) this.stop();
-    else this.play();
+    if (!this.isPlaying) this.play();
+    // A microphone take ends here, so go back to where it started, ready to hear it.
+    else if (this.ignoreLoop) this.stop();
+    else this.pause();
   }
 
   /** Move the playhead. While playing, playback continues from the new spot. */

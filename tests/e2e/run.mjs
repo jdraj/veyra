@@ -83,15 +83,28 @@ await check('timing stays exact at 97 BPM in 7/8 with a 1-bar loop', async () =>
   assert.ok(onsets.length >= 18, `only ${onsets.length} clicks`);
 });
 
-await check('play moves the playhead; stop returns to the start', async () => {
+await check('play shows a pause icon; pausing keeps the playhead, stop sends it back', async () => {
+  const bars = page.getByTestId('position').locator('.bars');
+  await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
   await page.keyboard.press('Space');
   await page.waitForTimeout(1200);
-  const pos = await page.getByTestId('position').locator('.bars').textContent();
-  assert.notEqual(pos, '1.1.1');
+  assert.notEqual(await bars.textContent(), '1.1.1');
+  await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
   await page.screenshot({ path: 'test-results/playing.png' });
   await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
+  const at = await page.evaluate(() => window.__veyra.engine.position);
+  assert.ok(at > 960, `paused at tick ${at}`);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__veyra.engine.position), at, 'the playhead stays put while paused');
+  // Playing again carries on from there.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.waitForTimeout(200);
+  assert.ok(await page.evaluate(() => window.__veyra.engine.position) >= at);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.waitForTimeout(100);
-  assert.equal(await page.getByTestId('position').locator('.bars').textContent(), '1.1.1');
+  assert.equal(await bars.textContent(), '1.1.1');
 });
 
 await check('tempo can be typed and undone', async () => {
@@ -1538,6 +1551,42 @@ await check('piano roll: the computer keyboard plays notes (Z row and Q row), an
   assert.match(await page.getByTestId('typing-keys').innerText(), /C4/);
   await page.keyboard.press('Minus');
   await page.evaluate(() => { window.__restoreNoteOn(); window.__veyra.setSession({ pianoOpen: false }); });
+});
+
+await check('piano roll: held notes light up on the keys and across their row, from typing keys and the MPK', async () => {
+  await page.evaluate(() => window.__veyra.setSession({ selectedChannel: 'synth', pianoOpen: true }));
+  await page.getByTestId('piano-window').waitFor();
+  const roll = page.getByTestId('piano-roll');
+  await roll.focus();
+  const lit = () => page.locator('.roll-sounding').evaluateAll((els) => els.map((e) => Number(e.dataset.pitch)).sort((a, b) => a - b));
+  const until = (want) => page.waitForFunction((w) => [...document.querySelectorAll('.roll-sounding')].map((e) => Number(e.dataset.pitch)).sort((a, b) => a - b).join() === w, want.join(), { timeout: 2000 });
+  // The colour in the middle of a piano key.
+  const keyColour = (pitch) => page.locator('.roll-keys').evaluate((c, p) => {
+    const dpr = c.width / c.clientWidth;
+    return [...c.getContext('2d').getImageData(Math.round(30 * dpr), Math.round(((107 - p) * 13 + 6) * dpr), 1, 1).data].slice(0, 3).join();
+  }, pitch);
+  const plain = await keyColour(48);
+  await roll.evaluate((el) => { el.scrollTop = 0; }); // C3 is out of view
+  await page.keyboard.down('z');
+  await page.keyboard.down('c');
+  await until([48, 52]);
+  assert.equal(await keyColour(48), '139,92,246');
+  assert.equal(await keyColour(50), plain, 'only held keys light up');
+  const row = await page.locator('.roll-sounding[data-pitch="48"]').boundingBox();
+  const view = await roll.boundingBox();
+  assert.ok(row.y >= view.y && row.y + row.height <= view.y + view.height, 'the row scrolled into view');
+  await page.getByTestId('piano-window').screenshot({ path: 'test-results/piano-keys-lit.png' });
+  await page.keyboard.up('z');
+  await until([52]);
+  await page.keyboard.up('c');
+  await until([]);
+  assert.equal(await keyColour(48), plain);
+  await page.evaluate(() => window.__midiSend([0x90, 60, 100]));
+  await until([60]);
+  await page.evaluate(() => window.__midiSend([0x80, 60, 0]));
+  await until([]);
+  assert.deepEqual(await lit(), []);
+  await page.evaluate(() => window.__veyra.setSession({ pianoOpen: false }));
 });
 
 await check('command bar (Ctrl+K) finds and runs an action; hover tips show the shortcut; the divider resets', async () => {

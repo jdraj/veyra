@@ -3,6 +3,7 @@ const P = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: '
 
 export const Icon = {
   play: () => <svg {...P}><path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none" /></svg>,
+  pause: () => <svg {...P}><rect x="4" y="3.5" width="3" height="9" rx="0.75" fill="currentColor" stroke="none" /><rect x="9" y="3.5" width="3" height="9" rx="0.75" fill="currentColor" stroke="none" /></svg>,
   stop: () => <svg {...P}><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" /></svg>,
   loop: () => <svg {...P}><path d="M3 7V6a2 2 0 0 1 2-2h7l-2-2M13 9v1a2 2 0 0 1-2 2H4l2 2" /></svg>,
   metronome: () => <svg {...P}><path d="M6 2h4l3 12H3zM8 10l4-6M5 11h6" /></svg>,
