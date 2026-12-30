@@ -497,7 +497,13 @@ as for pattern clips.
 - **`"license": "UNLICENSED"` in package.json** is npm's way of saying no reuse rights are granted (not the same as "Unlicense", which gives everything away).
 - **Third-party parts are left out of the claim:** the recorded sounds (CC0 and CC BY), lamejs (LGPL-3.0) and the other packages keep their own licences.
 
-## 55. Violet, the first full synth (28 Dec)
+## 55. Pause, and keys that light up in the piano roll (28 Dec)
+
+- **Pause keeps the playhead.** The button and Space were labelled Play / pause but went back to where playback started, the same as Stop. With a pause icon showing, they now pause in place and play carries on from there. Stop still returns to where playback started, and pressed again (or while paused) goes to the start.
+- **Ending a microphone take with Space still returns** to where the take started, ready to listen back.
+- **Held notes come from the engine's own list**, so typing keys, the MPK and on-screen keys all light up the same way. Notes the pattern plays don't, so you can tell what you are playing. Typing a note outside the visible rows scrolls just far enough to show it.
+
+## 56. Violet, the first full synth (28 Dec)
 
 - **PoiZone's idea, Veyra's own design.** Jai asked for a first proper synth with knobs that can be adjusted live, naming PoiZone and Sytrus. Violet follows PoiZone's approach (subtractive, everything on one page) with its own name, look and sounds. Sytrus-style FM with many operators would be a separate step.
 - **It runs in an AudioWorklet, not native nodes.** The simple synth's envelopes are scheduled when a note starts, so turning Attack or Decay can't affect a note that is sounding. Violet works out everything again every 16 samples, so every knob acts mid-note, and osc sync, FM and drive are possible. Knob moves are smoothed over 8 ms so they don't click.

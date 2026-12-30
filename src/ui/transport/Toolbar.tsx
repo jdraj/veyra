@@ -31,7 +31,7 @@ export function Toolbar() {
       </div>
 
       <div className="group">
-        <button className={`btn${playing ? ' on' : ''}`} title="Play / pause (Space)" aria-label="Play" aria-pressed={playing} onClick={() => engine?.togglePlay()} disabled={!engine}><Icon.play /></button>
+        <button className={`btn${playing ? ' on' : ''}`} title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'} onClick={() => engine?.togglePlay()} disabled={!engine}>{playing ? <Icon.pause /> : <Icon.play />}</button>
         <button
           className={`btn rec${session.recording ? ' armed' : ''}`}
           title="Record (R): while playing, pad hits are written into the current pattern on the nearest step"

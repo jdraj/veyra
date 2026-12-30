@@ -275,6 +275,7 @@ button, input, select { font: inherit; color: inherit; }
 .roll-keys { position: sticky; left: 0; z-index: 2; cursor: pointer; box-shadow: 1px 0 0 var(--line-2); }
 .roll-grid { position: relative; }
 .roll-grid canvas { display: block; cursor: crosshair; }
+.roll-sounding { position: absolute; left: 0; right: 0; background: rgba(139, 92, 246, 0.28); pointer-events: none; }
 .roll-box { position: absolute; border: 1px solid var(--accent-2); background: rgba(139, 92, 246, 0.14); pointer-events: none; }
 .tool-seg button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .roll-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--text); opacity: 0.7; pointer-events: none; display: none; }
