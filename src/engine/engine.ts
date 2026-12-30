@@ -4,6 +4,7 @@ import { DelayBus, MasterBus, ReverbBus } from './mixer/effects';
 import { InsertChain } from './mixer/inserts';
 import { DrumSampler } from './instruments/sampler';
 import { PolySynth } from './instruments/synth';
+import { VioletSynth } from './instruments/violet/violet';
 import { MultiSampler } from './instruments/multisampler';
 import { instrumentInfo } from './instruments/recorded';
 import { Scheduler, type EventSource, type SchedEvent } from './scheduler/scheduler';
@@ -14,10 +15,11 @@ import { MidiClockSource } from './transport/midiClock';
 import { AudioClipSource, type AudioClipStart } from './sequencer/audioClips';
 import { PPQ, secondsPerTick, ticksPerBeat } from './transport/timing';
 import type { SampledParams, SynthParams } from '../project/model';
+import type { VioletParams } from '../project/violet';
 import type { LoadedKit } from './samples';
 import { audioClipTicks, defaultSampled, delayTicks, faderToGain, isInstrument, padOfKey, trackChannel, type Channel, type Project } from '../project/model';
 
-type Instrument = PolySynth | MultiSampler;
+type Instrument = PolySynth | VioletSynth | MultiSampler;
 
 /**
  * The Veyra audio engine. The UI talks to the engine only through the public
@@ -168,6 +170,7 @@ export class Engine {
       } else {
         const inst = this.instruments.get(ch.id);
         if (ch.kind === 'synth' && inst instanceof PolySynth) inst.setParams(ch.synth);
+        else if (ch.kind === 'violet' && inst instanceof VioletSynth) inst.setParams(ch.violet, p.tempo);
         else if (ch.kind === 'sampled' && inst instanceof MultiSampler) {
           inst.setInstrument(ch.instrumentId);
           inst.setParams(ch.params);
@@ -195,11 +198,12 @@ export class Engine {
       }
       if (!isInstrument(ch)) continue; // an audio channel is just its strip
       const inst = this.instruments.get(ch.id);
-      const wanted = ch.kind === 'synth' ? PolySynth : MultiSampler;
+      const wanted = ch.kind === 'synth' ? PolySynth : ch.kind === 'violet' ? VioletSynth : MultiSampler;
       if (inst instanceof wanted) continue;
       inst?.dispose();
       const created = ch.kind === 'synth'
         ? new PolySynth(this.ctx, strip.input, ch.synth)
+        : ch.kind === 'violet' ? new VioletSynth(this.ctx, strip.input, ch.violet)
         : new MultiSampler(this.ctx, strip.input, ch.instrumentId, ch.params, this.live);
       this.instruments.set(ch.id, created);
       // Render the samples this channel's notes need now, rather than on the first note.
@@ -214,15 +218,21 @@ export class Engine {
     }
   }
 
-  /** Get the samples a project's notes need ready ahead of time (export, mix checks). */
+  /** Get the instruments and the samples a project's notes need ready ahead of time (export, mix checks). */
   async loadInstruments(): Promise<void> {
     await Promise.all(this.project.channels.map((ch) => {
       const inst = this.instruments.get(ch.id);
+      if (inst instanceof VioletSynth) return inst.ready;
       if (!(inst instanceof MultiSampler)) return undefined;
       const pitches = new Set<number>();
       for (const pat of this.project.patterns) for (const n of pat.notes[ch.id] ?? []) pitches.add(n.pitch);
       return inst.load(pitches);
     }));
+  }
+
+  /** Wait until every note scheduled so far has reached the audio thread (exports, before rendering). */
+  async flush(): Promise<void> {
+    await Promise.all([...this.instruments.values()].map((i) => (i instanceof VioletSynth ? i.flush() : undefined)));
   }
 
   /** Which channel your keyboard plays (an instrument channel id, or `drums:<pad>`). */
@@ -488,6 +498,23 @@ export class Engine {
     synth.dispose(t + 0.4 + hold + params.release * 2);
   }
 
+  /** Hear a Violet preset without loading it: a chord for slow sounds, a short phrase for the rest. */
+  previewViolet(params: VioletParams): void {
+    this.resume();
+    const synth = new VioletSynth(this.ctx, this.previewOut, params);
+    synth.setParams(params, this.project.tempo);
+    const mine = ++this.previewCount;
+    void synth.ready.then(() => {
+      const t = this.ctx.currentTime + 0.02;
+      if (mine !== this.previewCount) { synth.dispose(); return; } // something else was clicked while this loaded
+      const slow = params.ampA > 0.2 && params.mode === 0;
+      const notes = slow ? [[48, 0], [55, 0], [60, 0], [64, 0]] : [[48, 0], [55, 0.22], [60, 0.44]];
+      const held = slow ? 1.8 : 0.2;
+      for (const [n, d] of notes) synth.playNote(n, 0.8, t + d, t + d + held);
+      synth.dispose(t + 0.44 + held + params.ampR * 2);
+    });
+  }
+
   /** Hear a built-in instrument: a short chord on a throwaway sampler. */
   previewInstrument(instrumentId: string, params: SampledParams = defaultSampled()): void {
     this.resume();
@@ -529,6 +556,14 @@ export class Engine {
 
   get spectrumBins(): number {
     return this.master.spectrumBins;
+  }
+
+  /** A channel's waveform right now (for a scope). False if there is no such channel. */
+  waveform(channelId: string, out: Float32Array<ArrayBuffer>): boolean {
+    const strip = this.strips.get(channelId);
+    if (!strip) return false;
+    strip.readWaveform(out);
+    return true;
   }
 
   /** The sample loaded on a drum pad (to draw its waveform). */

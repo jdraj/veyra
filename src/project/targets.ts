@@ -1,5 +1,6 @@
 import { clampTempo } from '../engine/transport/timing';
 import { EFFECT_SPECS, formatParam, isEffectType, paramFromNorm, paramToNorm, type EffectType } from './effects';
+import { defaultViolet, formatViolet, isVioletKey, VIOLET_SPECS, violetFromNorm, violetToNorm } from './violet';
 import { defaultSampled, defaultSynth, findChannel, padOfKey, type Channel, type Project, type SynthChannel, type SynthParams } from './model';
 
 /**
@@ -14,6 +15,10 @@ export interface ControlTarget {
   set(p: Project, norm: number): void; // mutates a draft
   format(p: Project): string;
   defaultNorm?: number;
+  /** Draw the knob from its middle: the setting goes both ways from zero. */
+  bipolar?: boolean;
+  /** For settings in whole steps: how far one step is on the 0..1 range. */
+  step?: number;
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -186,6 +191,24 @@ export function getTarget(id: string): ControlTarget | undefined {
         const s = synthOf(p, chId);
         return s ? def.fmt(s.synth[key as SynthKey]) : '';
       },
+    };
+  }
+  m = /^violet:([\w-]+)\.(\w+)$/.exec(id);
+  if (m && isVioletKey(m[2])) {
+    const [, chId] = m;
+    const key = m[2];
+    const spec = VIOLET_SPECS[key];
+    const of = (p: Project) => {
+      const c = findChannel(p, chId);
+      return c?.kind === 'violet' ? c.violet : undefined;
+    };
+    return {
+      id, label: `Violet ${spec.label.replace(/^(?!LFO|FM)./, (x) => x.toLowerCase())}`, defaultNorm: violetToNorm(key, defaultViolet()[key]),
+      ...(spec.min < 0 && spec.max === -spec.min ? { bipolar: true } : {}),
+      ...(spec.choices || spec.curve === 'int' ? { step: 1 / (spec.max - spec.min) } : {}),
+      get: (p) => { const v = of(p); return v ? violetToNorm(key, v[key]) : 0; },
+      set: (p, n) => { const v = of(p); if (v) v[key] = violetFromNorm(key, n); },
+      format: (p) => { const v = of(p); return v ? formatViolet(key, v[key]) : ''; },
     };
   }
   // Insert effect knobs: fx:<channel or drums:<pad>>.<effect id>.<effect type>.<setting>

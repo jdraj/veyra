@@ -59,6 +59,9 @@ needed. Veyra recognises it and applies its profile:
 The **MIDI** tab shows connected devices, the current mappings and a live
 monitor of incoming messages.
 
+While a **Violet** channel is selected, K1 to K8 turn that synth instead: cutoff,
+resonance, filter envelope, LFO to filter, attack, release, unison detune and FM.
+
 **Arpeggiator in time with Veyra:** in the MIDI tab, set **MIDI clock out** to
 your MPK mini. In the MPK mini MK3 Program Editor, set the arpeggiator's clock
 to External. The arpeggiator then follows Veyra's tempo while Veyra plays.
@@ -98,6 +101,7 @@ sound.
 | Key | Action |
 | --- | --- |
 | Space | Play / pause |
+| F10 | Violet, the synth with live knobs |
 | R | Record on/off (pads into the channel rack, keys into the piano roll) |
 | L | Loop on/off |
 | M | Metronome on/off |

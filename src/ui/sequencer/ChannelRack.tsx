@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { currentPattern, isInstrument, notesOf, padNoteKey, PATTERN_LENGTHS, patternTicks, STEP_TICKS, type DrumChannel, type InstrumentChannel } from '../../project/model';
 import { allPlaying, channelAudible, padAudible } from '../../project/audible';
 import { INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../../packs/builtin';
-import { addChannel, addInstrument, addStarterSet, deleteChannel, duplicateChannel, loadSynthPreset, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel, toggleMuteAll, togglePad } from '../channels';
+import { addChannel, addInstrument, addStarterSet, deleteChannel, duplicateChannel, loadSynthPreset, loadVioletPreset, openViolet, swapSound, openPianoRoll, renameChannel, selectChannel, selectPad, toggleChannel, toggleMuteAll, togglePad } from '../channels';
 import { Glyph, type IconName } from '../components/icons';
 import { useDropTarget } from '../components/drag';
 import { addDrumSound, duplicateDrumSound, clearPadInPattern, fillPadRow, clearPattern, deletePattern, duplicatePattern, newPattern, removePadFromRack, renamePattern, usePadDrop, addBeatSet, selectPattern, setPatternLength, setStep } from '../actions';
@@ -48,6 +48,7 @@ export function ChannelRack() {
       // A sound dropped between rows becomes a new drum sound in the rack.
       if (p.kind === 'sound') addDrumSound(undefined, p.soundId);
       else if (p.kind === 'synth-preset') loadSynthPreset(p.preset, true);
+      else if (p.kind === 'violet-preset') loadVioletPreset(p.preset, true);
       else if (p.kind === 'instrument') addInstrument(p.preset);
       else if (p.kind === 'beat') addBeatSet(p.beat);
       else if (p.kind === 'set') addStarterSet(p.set);
@@ -239,6 +240,7 @@ function RackName({ pad, name, selected, notes, fx }: { pad: number; name?: stri
 
 function channelIcon(ch: InstrumentChannel): IconName {
   if (ch.kind === 'synth') return /pad|air|swell|strings|nebula|drift|shimmer/i.test(ch.presetName ?? '') ? 'cloud' : 'wave';
+  if (ch.kind === 'violet') return 'violet';
   if (ch.instrumentId.startsWith('guitar')) return 'guitar';
   if (ch.instrumentId === 'bass-guitar') return 'bass';
   return 'piano';
@@ -272,10 +274,11 @@ function InstrumentRow({ ch, audible, pattern, selected }: { ch: InstrumentChann
   const renaming = useSession().renamingChannel === ch.id;
   const setRenaming = (on: boolean) => setSession({ renamingChannel: on ? ch.id : null });
   const drop = useDropTarget(
-    (p) => p.kind === 'synth-preset' || p.kind === 'instrument' || p.kind === 'fx-preset',
+    (p) => p.kind === 'synth-preset' || p.kind === 'violet-preset' || p.kind === 'instrument' || p.kind === 'fx-preset',
     (p) => {
       // A sound dropped on a row replaces that channel's sound; its notes and mixer settings stay.
       if (p.kind === 'synth-preset') swapSound(ch.id, { synth: p.preset });
+      if (p.kind === 'violet-preset') swapSound(ch.id, { violet: p.preset });
       if (p.kind === 'instrument') swapSound(ch.id, { instrument: p.preset });
       if (p.kind === 'fx-preset') { selectChannel(ch.id); addFxPreset(ch.id, p.preset); openShaper('effects'); }
     },
@@ -288,6 +291,7 @@ function InstrumentRow({ ch, audible, pattern, selected }: { ch: InstrumentChann
     e.preventDefault();
     const row = e.currentTarget as HTMLElement;
     openMenu(e.clientX, e.clientY, [
+      ...(ch.kind === 'violet' ? [{ label: 'Open Violet (F10)', action: () => openViolet(ch.id) }] : []),
       { label: 'Rename (F2)', action: () => setRenaming(true) },
       { label: 'Duplicate', action: () => duplicateChannel(ch.id) },
       { label: 'Delete channel', action: () => leaveRow({ currentTarget: row } as unknown as React.SyntheticEvent, () => deleteChannel(ch.id)) },
@@ -347,6 +351,7 @@ export function addChannelMenuAt(x: number, y: number): void {
   const drums = history.get().channels.find((c): c is DrumChannel => c.kind === 'drums');
   const removed = drums ? drums.pads.flatMap((p, i) => (p.hidden ? [i] : [])) : [];
   openMenu(x, y, [
+    { label: 'Violet (synth with knobs)', action: () => { if (addChannel({ kind: 'violet' })) setSession({ violetOpen: true }); } },
     { label: 'Synth (empty)', action: () => addChannel({ kind: 'synth' }) },
     ...INSTRUMENT_CATEGORIES.flatMap((cat) => INSTRUMENTS.filter((i) => i.category === cat)
       .map((i, n) => ({ label: i.name, action: () => addInstrument(i), ...(n === 0 ? { section: cat } : {}) }))),

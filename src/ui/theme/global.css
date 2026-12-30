@@ -481,6 +481,29 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
   border-bottom-right-radius: 10px;
 }
 
+/* Violet, the synth window */
+.violet { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; }
+.violet-empty { height: 100%; }
+.violet-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.violet-sec { background: var(--bg-2); border-radius: 8px; padding: 8px 10px 6px; min-width: 0; }
+.violet-sec.grow { flex: 1 1 auto; }
+.violet-sec header { display: flex; align-items: center; gap: 8px; height: 26px; margin-bottom: 6px; white-space: nowrap; }
+.violet-sec h3 { margin: 0 auto 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.violet-sec .seg button { padding: 0 7px; }
+.violet-knobs { display: flex; align-items: flex-end; gap: 4px; min-height: 66px; }
+.violet-sec.grow .violet-knobs { justify-content: space-between; }
+.violet-knobs .knob { width: 52px; }
+.violet-knobs .knob .value { color: var(--text); }
+.knob .tag { position: absolute; top: -4px; right: 0; color: var(--accent-2); font-size: 9px; font-weight: 600; }
+.violet-idle { opacity: 0.4; }
+.violet-pick { height: 24px; padding: 0 4px; font-size: 11px; background: var(--bg-3); color: var(--text-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); cursor: pointer; }
+.violet-synced { width: 52px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: var(--text); }
+.violet-synced small { color: var(--text-3); font-size: 10px; }
+.violet-presets { display: inline-flex; gap: 4px; }
+.violet-presets select { width: 150px; }
+.violet-play { flex-wrap: nowrap; align-items: stretch; }
+.violet-scope { flex: 1; min-width: 0; height: 64px; background: var(--bg-0); border-radius: 8px; color: var(--accent-2); }
+
 /* Instrument card */
 .name-select { font-weight: 600; height: 24px; }
 .empty-card { display: grid; place-items: center; min-width: 260px; }

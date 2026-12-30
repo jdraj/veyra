@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ATMOSPHERE_SYNTHS, INSTRUMENT_CATEGORIES, INSTRUMENTS, MORE_BEATS, STARTER_BEATS, STARTER_SYNTHS } from '../../packs/builtin';
 import { STARTER_SETS } from '../../packs/sets';
-import type { PresetCategory, SynthPreset } from '../../packs/types';
+import { VIOLET_PRESETS } from '../../packs/violet';
+import type { PresetCategory, SynthPreset, VioletPreset } from '../../packs/types';
 import { ESSENTIALS_KIT_ID, RECORDED_KIT_ID, STARTER_KIT_ID, STARTER_PAD_ORDER } from '../../project/model';
 import { addBeatSet, deleteSample, importSamples, pickAudioFiles } from '../actions';
-import { addInstrument, addStarterSet, loadSynthPreset } from '../channels';
+import { addInstrument, addStarterSet, loadSynthPreset, loadVioletPreset, openViolet } from '../channels';
 import { findRecorded } from '../../engine/instruments/recorded';
 import { beginDrag, type DragPayload } from '../components/drag';
 import { Glyph, Icon, type IconName } from '../components/icons';
@@ -16,7 +17,7 @@ import { EFFECT_SPECS } from '../../project/effects';
 import { addFxPreset } from '../shaping';
 import { openShaper } from '../shaper/SoundShaper';
 import { removeMyPreset, useMyPresets } from '../myPresets';
-import type { UserPresets } from '../../packs/userPresets';
+import { PRESET_CATEGORIES, type UserPresets } from '../../packs/userPresets';
 
 /** Put an effects pack chain on the selected channel (or just the selected drum sound) and show it in the Sound shaper. */
 function addFxToSelected(p: FxPreset): void {
@@ -83,6 +84,18 @@ function presetItems(presets: SynthPreset[], packName: string): Item[] {
   }));
 }
 
+function violetItems(presets: VioletPreset[], packName: string): Item[] {
+  const load = (p: VioletPreset) => { loadVioletPreset(p); openViolet(); };
+  return presets.map((p) => ({
+    key: `violet/${p.id}`, label: p.name, search: `${p.name} ${p.category} ${packName} violet synth preset`,
+    title: `Click to hear ${p.name}. Double-click or Load: use it on the selected Violet (or as a new channel) and open its knobs. Drag it onto the channel rack for a new channel.`,
+    onClick: () => engine?.previewViolet(p.params),
+    onDoubleClick: () => load(p),
+    action: { label: 'Load', run: () => load(p) },
+    drag: { kind: 'violet-preset', preset: p },
+  }));
+}
+
 function fxItem(p: FxPreset, extra: string): Item {
   return {
     key: `fx/${p.id}`, label: p.name, search: `${p.name} ${p.category} ${extra} effect fx chain ${p.effects.map((e) => EFFECT_SPECS[e.type].name).join(' ')}`,
@@ -142,6 +155,13 @@ function buildTree(library: UserSample[], mine: UserPresets): Group[] {
       ],
     },
     {
+      key: 'violet', label: 'Violet synth', icon: 'violet',
+      children: PRESET_CATEGORIES.map((cat) => ({
+        key: `violet/${cat}`, label: cat, icon: CATEGORY_ICONS[cat],
+        items: violetItems(VIOLET_PRESETS.filter((p) => p.category === cat), ''),
+      })).filter((g) => g.items.length),
+    },
+    {
       key: 'drums', label: 'Drum sounds', icon: 'kick',
       children: [
         ...DRUM_CATEGORIES.map((cat) => ({
@@ -171,6 +191,10 @@ function buildTree(library: UserSample[], mine: UserPresets): Group[] {
         {
           key: 'my-presets/synths', label: 'Synths', icon: 'wave' as IconName,
           items: presetItems(mine.synths, 'My presets').map((it, i) => ({ ...it, menu: removeMenu(mine.synths[i].id, mine.synths[i].name) })),
+        },
+        {
+          key: 'my-presets/violets', label: 'Violet', icon: 'violet' as IconName,
+          items: violetItems(mine.violets, 'My presets').map((it, i) => ({ ...it, menu: removeMenu(mine.violets[i].id, mine.violets[i].name) })),
         },
         {
           key: 'my-presets/chains', label: 'Effect chains', icon: 'fx' as IconName,
@@ -207,7 +231,7 @@ function buildTree(library: UserSample[], mine: UserPresets): Group[] {
   ];
 }
 
-const DRAG_ICON: Record<DragPayload['kind'], IconName> = { sound: 'kick', 'synth-preset': 'wave', instrument: 'piano', beat: 'grid', set: 'sparkle', 'fx-preset': 'fx' };
+const DRAG_ICON: Record<DragPayload['kind'], IconName> = { sound: 'kick', 'synth-preset': 'wave', 'violet-preset': 'violet', instrument: 'piano', beat: 'grid', set: 'sparkle', 'fx-preset': 'fx' };
 
 function filterTree(groups: Group[], q: string): Group[] {
   if (!q) return groups;

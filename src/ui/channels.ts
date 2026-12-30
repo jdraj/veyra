@@ -2,7 +2,8 @@ import { createPattern, defaultComp, defaultEq, isInstrument, MAX_CHANNELS, newI
 import { allPlaying, muteAll, playAll, toggleChannelSolo, togglePadMute, togglePadSolo } from '../project/audible';
 import { channelBaseName, channelId, createInstrumentChannel, swapChannelSound, uniqueName, type NewChannel } from '../project/newChannel';
 import { ATMOSPHERE_SYNTHS, INSTRUMENTS, STARTER_SYNTHS } from '../packs/builtin';
-import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset } from '../packs/types';
+import { STEP_CHARS, type InstrumentPreset, type StarterSet, type SynthPreset, type VioletPreset } from '../packs/types';
+import { VIOLET_NAME } from '../project/violet';
 import { createEffect } from '../project/effects';
 import { activeKey, history, session, setSession, toast, update } from './state';
 
@@ -129,6 +130,35 @@ export function loadSynthPreset(preset: SynthPreset, asNew = false): void {
   toast(`Added ${preset.name} as a new channel`);
 }
 
+/** Load a Violet sound: into the selected channel when that is a Violet, or as a new channel otherwise. */
+export function loadVioletPreset(preset: VioletPreset, asNew = false): void {
+  const p0 = history.get();
+  const sel = p0.channels.find((c) => c.id === activeKey(p0));
+  if (!asNew && sel?.kind === 'violet') {
+    update(`Load preset ${preset.name}`, (p) => {
+      const c = p.channels.find((x) => x.id === sel.id);
+      if (c?.kind !== 'violet') return;
+      c.violet = { ...preset.params };
+      c.presetName = preset.name;
+      if (preset.reverb !== undefined) c.sends.reverb = preset.reverb;
+    });
+    return;
+  }
+  addChannel({ kind: 'violet', name: preset.name, params: preset.params, presetName: preset.name, reverb: preset.reverb });
+  toast(`Added ${preset.name} as a new channel`);
+}
+
+/** Open Violet's window: on the given channel, the selected one, the first Violet in the project, or a new one. */
+export function openViolet(id?: string): void {
+  const p = history.get();
+  const want = id ?? activeKey(p);
+  const ch = p.channels.find((c) => c.id === want && c.kind === 'violet') ?? p.channels.find((c) => c.kind === 'violet');
+  const open = ch ? ch.id : addChannel({ kind: 'violet', name: VIOLET_NAME });
+  if (!open) return;
+  selectChannel(open);
+  setSession({ violetOpen: true });
+}
+
 /** Add a built-in sampled instrument (piano, guitar...) as a new channel. */
 export function addInstrument(pr: InstrumentPreset): void {
   const effects = (pr.effects ?? []).map((e) => createEffect(e.type, e.params));
@@ -137,13 +167,15 @@ export function addInstrument(pr: InstrumentPreset): void {
 }
 
 /** Drop a preset or instrument on a channel rack row: that channel gets the new sound, notes and mixer kept. */
-export function swapSound(channelId: string, src: { synth: SynthPreset } | { instrument: InstrumentPreset }): void {
+export function swapSound(channelId: string, src: { synth: SynthPreset } | { violet: VioletPreset } | { instrument: InstrumentPreset }): void {
   const ch = history.get().channels.find((c) => c.id === channelId);
   if (!ch || !isInstrument(ch)) return;
   const spec: NewChannel = 'synth' in src
     ? { kind: 'synth', name: src.synth.name, params: src.synth.params, presetName: src.synth.name, reverb: src.synth.reverb }
+    : 'violet' in src
+    ? { kind: 'violet', name: src.violet.name, params: src.violet.params, presetName: src.violet.name, reverb: src.violet.reverb }
     : { kind: 'sampled', instrumentId: src.instrument.instrumentId, name: src.instrument.name, params: src.instrument.params, presetName: src.instrument.name, reverb: src.instrument.reverb, effects: (src.instrument.effects ?? []).map((e) => createEffect(e.type, e.params)) };
-  const label = 'synth' in src ? src.synth.name : src.instrument.name;
+  const label = 'synth' in src ? src.synth.name : 'violet' in src ? src.violet.name : src.instrument.name;
   update(`Swap ${ch.name} for ${label}`, (p) => {
     const i = p.channels.findIndex((c) => c.id === channelId);
     const c = p.channels[i];

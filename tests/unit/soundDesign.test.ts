@@ -75,8 +75,8 @@ describe('stored presets', () => {
     expect(parsed.synths).toHaveLength(1);
     expect(parsed.synths[0].name).toBe('My Pad');
     expect(parsed.chains).toHaveLength(0);
-    expect(parseUserPresets('not json')).toEqual({ synths: [], chains: [] });
-    const two = withSynth(withSynth({ synths: [], chains: [] }, { ...parsed.synths[0] }), { ...parsed.synths[0], id: 'b', name: 'my pad' });
+    expect(parseUserPresets('not json')).toEqual({ synths: [], violets: [], chains: [] });
+    const two = withSynth(withSynth({ synths: [], violets: [], chains: [] }, { ...parsed.synths[0] }), { ...parsed.synths[0], id: 'b', name: 'my pad' });
     expect(two.synths.map((s) => s.id)).toEqual(['b']);
   });
 });

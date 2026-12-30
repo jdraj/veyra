@@ -26,8 +26,7 @@ export function MidiPanel() {
 
   const rows: { control: string; target: string; source: string; learned: boolean }[] = [];
   for (const d of devices) {
-    for (const m of d.profile.defaultMappings) {
-      if (midi.mappings.all.some((x) => x.target === m.target)) continue;
+    for (const m of midi.mappings.defaults(d.profile, midi.knobPage())) {
       rows.push({ control: `${m.label} (CC ${m.controller})`, target: m.target, source: d.profile.name, learned: false });
     }
   }

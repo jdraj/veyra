@@ -1,4 +1,5 @@
 import type { SampledParams, SynthParams } from '../project/model';
+import type { VioletParams } from '../project/violet';
 import type { EffectType } from '../project/effects';
 
 /**
@@ -15,6 +16,15 @@ export interface SynthPreset {
   category: PresetCategory;
   params: SynthParams;
   /** Reverb send to start with (atmospheric sounds want space). */
+  reverb?: number;
+}
+
+/** A sound for Violet, the full synth. */
+export interface VioletPreset {
+  id: string;
+  name: string;
+  category: PresetCategory;
+  params: VioletParams;
   reverb?: number;
 }
 

@@ -1,4 +1,4 @@
-import type { DeviceProfile } from './profiles/types';
+import type { DefaultMapping, DeviceProfile } from './profiles/types';
 
 /**
  * Knob-to-control mappings. Learned mappings (from MIDI Learn) are personal
@@ -50,14 +50,22 @@ export class MappingStore {
     this.save();
   }
 
-  /** Which target does this knob drive? Learned mappings first, then the profile. */
-  resolve(deviceName: string, profile: DeviceProfile, channel: number, controller: number): string | null {
+  /**
+   * What a device's knobs do when nothing was learned for them: the profile's
+   * defaults, or a page of targets (first knob first) while a synth with its
+   * own knob page is selected. A target you mapped yourself is left out.
+   */
+  defaults(profile: DeviceProfile, page?: readonly string[] | null): DefaultMapping[] {
+    return profile.defaultMappings
+      .map((d, i) => (page?.[i] ? { ...d, target: page[i] } : d))
+      .filter((d) => !this.items.some((m) => m.target === d.target));
+  }
+
+  /** Which target does this knob drive? Learned mappings first, then the defaults. */
+  resolve(deviceName: string, profile: DeviceProfile, channel: number, controller: number, page?: readonly string[] | null): string | null {
     const learned = this.items.find((m) => m.controller === controller && m.channel === channel && (m.deviceName === null || m.deviceName === deviceName));
     if (learned) return learned.target;
-    // A learned mapping that took over a target hides the profile default for it.
-    const def = profile.defaultMappings.find((d) => d.controller === controller);
-    if (def && !this.items.some((m) => m.target === def.target)) return def.target;
-    return null;
+    return this.defaults(profile, page).find((d) => d.controller === controller)?.target ?? null;
   }
 
   subscribe(fn: () => void): () => void {

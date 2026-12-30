@@ -9,6 +9,7 @@ import { AudioPanel } from '../audio/AudioPanel';
 import { ChannelRack } from '../sequencer/ChannelRack';
 import { PianoRollWindow } from '../pianoroll/PianoRollWindow';
 import { SoundShaper } from '../shaper/SoundShaper';
+import { VioletWindow } from '../violet/VioletWindow';
 import { AiPanel } from '../ai/AiPanel';
 import { Mixer } from '../mixer/Mixer';
 import { ExportDialog } from '../export/ExportDialog';
@@ -24,7 +25,7 @@ import { AskDialogHost } from '../components/AskDialog';
 import { AiGlow } from '../ai/AiGlow';
 import { TooltipHost } from '../components/Tooltip';
 import { CommandBar } from './CommandBar';
-import { openPianoRoll } from '../channels';
+import { openPianoRoll, openViolet } from '../channels';
 
 const DOCK_KEY = 'veyra.dockHeight';
 const DOCK_DEFAULT = 300;
@@ -57,6 +58,7 @@ export function App() {
       const k = e.key.toLowerCase();
       if (e.key === 'F7') { e.preventDefault(); if (session.pianoOpen) setSession({ pianoOpen: false }); else openPianoRoll(); return; }
       if (e.key === 'F8') { e.preventDefault(); setSession({ shaperOpen: !session.shaperOpen }); return; }
+      if (e.key === 'F10') { e.preventDefault(); if (live.violetOpen) setSession({ violetOpen: false }); else openViolet(); return; }
       if (e.key === 'F6') { e.preventDefault(); setSession({ dock: 'rack' }); return; }
       if (e.key === 'F9') { e.preventDefault(); setSession({ dock: 'mixer' }); setDockH((h) => Math.max(h, 400)); return; }
       if (e.key === 'F4') { e.preventDefault(); setSession({ aiOpen: !live.aiOpen }); return; }
@@ -118,6 +120,7 @@ export function App() {
 
       {session.pianoOpen && <PianoRollWindow />}
       {session.shaperOpen && <SoundShaper />}
+      {session.violetOpen && <VioletWindow />}
       {session.aiOpen && <AiPanel />}
       <HelpDialog />
       <DragGhost />

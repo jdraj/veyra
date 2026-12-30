@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { cleanVioletValue, isVioletKey, VIOLET_KEYS, VIOLET_SPECS } from '../project/violet';
 import { clampTempo } from '../engine/transport/timing';
 import { DELAY_DIVISIONS, findChannel, padOfKey, type Project } from '../project/model';
 import { createEffect, EFFECT_SPECS, EFFECT_TYPES, isEffectType, MAX_EFFECTS, sanitizeParams } from '../project/effects';
@@ -105,7 +106,7 @@ export function aiTools(): Tool[] {
     },
     {
       name: 'set_instrument_tone',
-      description: 'Tone of an instrument channel. Synths: wave, cutoff_hz (filter, 40..18000), resonance (0.3..20), filter_env (0..1, how far the filter opens on each note), detune_cents (0..50), wobble_rate_hz (0.05..10) and wobble_depth (0..1). Sampled instruments (piano, guitar...): tone_hz (brightness, 300..20000).',
+      description: 'Tone of an instrument channel. Synths: wave, cutoff_hz (filter, 40..18000), resonance (0.3..20), filter_env (0..1, how far the filter opens on each note), detune_cents (0..50), wobble_rate_hz (0.05..10) and wobble_depth (0..1). Sampled instruments (piano, guitar...): tone_hz (brightness, 300..20000). Violet channels: `violet`, an object with any of these settings: ' + VIOLET_KEYS.map((k) => { const s = VIOLET_SPECS[k]; return `${k} ${s.choices ? s.choices.map((c, i) => `${i}=${c}`).join('|') : `${s.min}..${s.max}`} (${s.hint})`; }).join('; '),
       input_schema: {
         type: 'object', additionalProperties: false, required: ['target'],
         properties: {
@@ -113,6 +114,7 @@ export function aiTools(): Tool[] {
           cutoff_hz: num('Filter cutoff', 40, 18000), resonance: num('Filter resonance', 0.3, 20), filter_env: num('Filter envelope amount', 0, 1),
           detune_cents: num('Detune', 0, 50), wobble_rate_hz: num('Filter wobble rate', 0.05, 10), wobble_depth: num('Filter wobble depth', 0, 1),
           tone_hz: num('Sampled instrument brightness', 300, 20000),
+          violet: { type: 'object', description: 'Violet settings by name', additionalProperties: { type: 'number' } },
         },
       },
     },
@@ -153,7 +155,7 @@ const dbToFader = (d: number) => 0.8 * Math.pow(10, clamp(d, -60, 3.8) / 40);
 
 class ToolError extends Error {}
 
-function targetKind(p: Project, target: unknown): 'pad' | 'drums' | 'synth' | 'sampled' | 'audio' {
+function targetKind(p: Project, target: unknown): 'pad' | 'drums' | 'synth' | 'sampled' | 'violet' | 'audio' {
   if (typeof target !== 'string') throw new ToolError('target is missing');
   const pad = padOfKey(target);
   if (pad !== null) {
@@ -281,6 +283,10 @@ export function runTool(p: Project, name: string, raw: unknown, soundName: Sound
           if (isNum(input.detune_cents)) s.detune = clamp(input.detune_cents, 0, 50);
           if (isNum(input.wobble_rate_hz)) s.lfoRate = clamp(input.wobble_rate_hz, 0.05, 10);
           if (isNum(input.wobble_depth)) s.lfoDepth = clamp(input.wobble_depth, 0, 1);
+        } else if (c?.kind === 'violet') {
+          const set = Object.entries(settingsOf(input.violet)).filter(([k]) => isVioletKey(k));
+          if (!set.length) throw new ToolError('A Violet channel takes its settings in `violet`, e.g. {"cutoff": 900}.');
+          for (const [k, v] of set) if (isVioletKey(k)) c.violet[k] = cleanVioletValue(k, v);
         } else if (c?.kind === 'sampled') {
           if (!isNum(input.tone_hz)) throw new ToolError('Sampled instruments only have tone_hz.');
           c.params.tone = clamp(input.tone_hz, 300, 20000);

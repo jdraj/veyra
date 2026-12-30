@@ -1,5 +1,6 @@
 import { findChannel, padOfKey, PAD_ENV_DEFAULT, defaultEq, type DrumChannel, type EqSettings, type PadEnvelope, type Project } from '../project/model';
 import { createEffect, EFFECT_SPECS, MAX_EFFECTS, sanitizeParams, type Effect, type EffectType } from '../project/effects';
+import { cleanVioletValue } from '../project/violet';
 import type { FxPreset } from '../packs/effects';
 import { history, toast, update } from './state';
 
@@ -181,6 +182,7 @@ export function shapeOf(p: Project, target: string): Shape | null {
   }
   const c = findChannel(p, target);
   if (c?.kind === 'synth') return { kind: 'adsr', attack: c.synth.attack, hold: 0, decay: c.synth.decay, sustain: c.synth.sustain, release: c.synth.release, on: true, pitch: 0 };
+  if (c?.kind === 'violet') return { kind: 'adsr', attack: c.violet.ampA, hold: 0, decay: c.violet.ampD, sustain: c.violet.ampS, release: c.violet.ampR, on: true, pitch: 0 };
   if (c?.kind === 'sampled') return { kind: 'adsr', attack: c.params.attack, hold: 0, decay: c.params.decay ?? 1, sustain: c.params.sustain ?? 1, release: c.params.release, on: true, pitch: 0 };
   return null;
 }
@@ -214,6 +216,12 @@ export function applyShape(p: Project, target: string, patch: Partial<Shape>): v
       if (patch.decay !== undefined) c.synth.decay = clamp(patch.decay, 0.001, 10);
       if (patch.sustain !== undefined) c.synth.sustain = clamp(patch.sustain, 0, 1);
       if (patch.release !== undefined) c.synth.release = clamp(patch.release, 0.001, 10);
+    } else if (c?.kind === 'violet') {
+      const v = c.violet;
+      if (patch.attack !== undefined) v.ampA = cleanVioletValue('ampA', patch.attack);
+      if (patch.decay !== undefined) v.ampD = cleanVioletValue('ampD', patch.decay);
+      if (patch.sustain !== undefined) v.ampS = cleanVioletValue('ampS', patch.sustain);
+      if (patch.release !== undefined) v.ampR = cleanVioletValue('ampR', patch.release);
     } else if (c?.kind === 'sampled') {
       if (patch.attack !== undefined) c.params.attack = clamp(patch.attack, 0.001, 5);
       if (patch.decay !== undefined) c.params.decay = clamp(patch.decay, 0.01, 10);
