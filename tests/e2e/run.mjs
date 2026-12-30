@@ -32,6 +32,7 @@ async function check(name, fn) {
     results.push(['PASS', name]);
   } catch (e) {
     results.push(['FAIL', name, e.message.split('\n').slice(0, 4).join(' | ')]);
+    await page.mouse.up(); // a drag left hanging would block every check after this one
   }
 }
 
@@ -892,10 +893,14 @@ await check('drag a preset from the browser onto the rack: the ghost sways and a
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 30, { steps: 3 });
   await page.getByTestId('drag-ghost').waitFor();
-  // Move sideways quickly: the card tilts.
-  await page.mouse.move(rack.x + 400, rack.y + 40, { steps: 5 });
-  await page.waitForTimeout(40);
-  const angle = await page.getByTestId('drag-ghost').evaluate((el) => Number(/rotate\((-?[\d.]+)deg\)/.exec(el.style.transform)?.[1] ?? 0));
+  // Move sideways quickly: the card tilts. It only does so on drawn frames, and a busy machine
+  // can finish a whole move between two of them, so keep swinging until it shows.
+  let angle = 0;
+  for (let i = 0; i < 50 && Math.abs(angle) <= 1; i++) {
+    await page.mouse.move(rack.x + (i % 2 ? 100 : 400), rack.y + 40, { steps: 5 });
+    await page.waitForTimeout(40);
+    angle = await page.getByTestId('drag-ghost').evaluate((el) => Number(/rotate\((-?[\d.]+)deg\)/.exec(el.style.transform)?.[1] ?? 0));
+  }
   await page.screenshot({ path: 'test-results/drag.png' });
   assert.ok(Math.abs(angle) > 1, `ghost angle ${angle}`);
   await page.mouse.move(rack.x + 300, rack.y + 30, { steps: 3 });
